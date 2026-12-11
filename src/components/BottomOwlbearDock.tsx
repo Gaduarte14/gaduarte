@@ -36,6 +36,7 @@ import type {
   MapWallSegment,
   MediaAsset,
 } from '../types/vtt.ts';
+import { optimizeUploadedImageDataUrl } from '../utils/mediaStorage.ts';
 
 interface BottomOwlbearDockProps {
   userRole: 'mestre' | 'jogador';
@@ -234,61 +235,67 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
 
     Array.from(files).forEach((file) => {
       const reader = new FileReader();
-      reader.onload = () => {
-        const dataUrl = reader.result;
-        if (typeof dataUrl !== 'string') return;
+      reader.onload = async () => {
+        const rawDataUrl = reader.result;
+        if (typeof rawDataUrl !== 'string') return;
 
-        const img = new Image();
-        img.onload = () => {
-          const cleanName = file.name.replace(/\.[^/.]+$/, '');
-          if (activeCategory === 'scene') {
-            // Compute automatic grid dimensions preserving exact image aspect ratio (like Owlbear Rodeo!)
-            const imgRatio =
-              img.naturalWidth > 0 && img.naturalHeight > 0
-                ? img.naturalWidth / img.naturalHeight
-                : 1.5;
-            const suggestedW = Math.max(
-              10,
-              Math.min(80, Math.round(img.naturalWidth / 64) || 32)
-            );
-            const suggestedH = Math.max(6, Math.round(suggestedW / imgRatio));
+        const isSceneUpload = activeCategory === 'scene';
+        const optimized = await optimizeUploadedImageDataUrl(
+          rawDataUrl,
+          file.type || 'image/png',
+          isSceneUpload
+            ? { maxDimension: 1600, preserveAlpha: false, targetMaxChars: 480_000 }
+            : { maxDimension: 384, preserveAlpha: true, targetMaxChars: 140_000 }
+        );
+        const dataUrl = optimized.dataUrl;
+        const naturalW = optimized.width || 512;
+        const naturalH = optimized.height || 512;
+        const cleanName = file.name.replace(/\.[^/.]+$/, '');
 
-            setEditingExistingSceneId(null);
-            setSceneName(cleanName);
-            setSceneBgDataUrl(dataUrl);
-            setSceneFileSizeKb(Math.max(1, Math.round(file.size / 1024)));
-            setAspectRatio(imgRatio);
-            setMapWidthSquares(suggestedW);
-            setMapHeightSquares(suggestedH);
-            setDefaultWidthSquares(suggestedW);
-            setDefaultHeightSquares(suggestedH);
-            setAspectLocked(true);
-            setMapGridPx(64);
-            setGridScaleLabel('5ft');
-            setGridColor('#ffffff');
-            setGridOpacity(0.25);
-            setGridLineWidthPx(2);
-            setFogFilled(true);
-            setWallCollisionEnabled(true);
-            setModalWalls([]);
-            setSceneModalOpen(true);
-          } else {
-            const newAsset: MediaAsset = {
-              id: `asset-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-              nome: cleanName,
-              categoria: activeCategory,
-              pastaId: selectedFolderId,
-              dataUrl,
-              larguraOriginal: img.naturalWidth || 512,
-              alturaOriginal: img.naturalHeight || 512,
-              mimeType: file.type || 'image/png',
-              tamanhoBytes: file.size,
-              padraoQuadrados: activeCategory === 'mount' ? 2 : 1,
-            };
-            onUploadAssetLossless(newAsset);
-          }
-        };
-        img.src = dataUrl;
+        if (isSceneUpload) {
+          // Compute automatic grid dimensions preserving exact image aspect ratio
+          const imgRatio =
+            naturalW > 0 && naturalH > 0 ? naturalW / naturalH : 1.5;
+          const suggestedW = Math.max(
+            10,
+            Math.min(80, Math.round(naturalW / 64) || 32)
+          );
+          const suggestedH = Math.max(6, Math.round(suggestedW / imgRatio));
+
+          setEditingExistingSceneId(null);
+          setSceneName(cleanName);
+          setSceneBgDataUrl(dataUrl);
+          setSceneFileSizeKb(Math.max(1, Math.round((dataUrl.length * 0.75) / 1024)));
+          setAspectRatio(imgRatio);
+          setMapWidthSquares(suggestedW);
+          setMapHeightSquares(suggestedH);
+          setDefaultWidthSquares(suggestedW);
+          setDefaultHeightSquares(suggestedH);
+          setAspectLocked(true);
+          setMapGridPx(64);
+          setGridScaleLabel('5ft');
+          setGridColor('#ffffff');
+          setGridOpacity(0.25);
+          setGridLineWidthPx(2);
+          setFogFilled(true);
+          setWallCollisionEnabled(true);
+          setModalWalls([]);
+          setSceneModalOpen(true);
+        } else {
+          const newAsset: MediaAsset = {
+            id: `asset-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            nome: cleanName,
+            categoria: activeCategory,
+            pastaId: selectedFolderId,
+            dataUrl,
+            larguraOriginal: naturalW,
+            alturaOriginal: naturalH,
+            mimeType: optimized.mimeType || file.type || 'image/png',
+            tamanhoBytes: Math.round(dataUrl.length * 0.75),
+            padraoQuadrados: activeCategory === 'mount' ? 2 : 1,
+          };
+          onUploadAssetLossless(newAsset);
+        }
       };
       reader.readAsDataURL(file);
     });

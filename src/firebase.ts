@@ -150,51 +150,239 @@ export async function logoutFirebase(): Promise<void> {
 }
 
 // ============================================================================
-// CANAL AO VIVO DE BAIXA LATÊNCIA (Firebase Realtime Database: /live/{salaId}/{sceneId}/{tokenId})
-// Envia apenas ~160 bytes (tokenId + x + y + seq + ts) a cada ~25ms durante o arrasto
+// ARMAZENAMENTO DE MÍDIA POR DOCUMENTO INDIVIDUAL (campaigns/__media_{hash})
+// Evita o limite de 1 MiB do documento principal da sala mesmo com muitos mapas e tokens!
+// ============================================================================
+export const mediaMemoryCache = new Map<string, string>();
+export const mediaReverseCache = new Map<string, string>();
+const uploadedMediaIds = new Set<string>();
+const inflightMediaFetches = new Map<string, Promise<string | null>>();
+
+export async function saveMediaDocsToFirestore(
+  extractedMedia: Record<string, string>
+): Promise<void> {
+  const entries = Object.entries(extractedMedia);
+  if (entries.length === 0) return;
+
+  for (const [mediaId, dataUrl] of entries) {
+    mediaMemoryCache.set(mediaId, dataUrl);
+    mediaReverseCache.set(dataUrl, mediaId);
+  }
+
+  const currentUser = auth.currentUser;
+  if (!currentUser) return;
+
+  await Promise.all(
+    entries.map(async ([mediaId, dataUrl]) => {
+      if (uploadedMediaIds.has(mediaId)) return;
+      try {
+        const mediaRef = doc(db, 'campaigns', mediaId);
+        // Check if identical content-hashed image already exists to avoid redundant writes or ownerId conflicts
+        const existing = await getDoc(mediaRef).catch(() => null);
+        if (existing && existing.exists()) {
+          uploadedMediaIds.add(mediaId);
+          return;
+        }
+        await setDoc(mediaRef, {
+          ownerId: currentUser.uid,
+          kind: 'media',
+          dataUrl,
+          updatedAt: Date.now(),
+        });
+        uploadedMediaIds.add(mediaId);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `campaigns/${mediaId}`);
+      }
+    })
+  );
+}
+
+export async function fetchMediaDocFromFirestore(
+  mediaId: string
+): Promise<string | null> {
+  const cached = mediaMemoryCache.get(mediaId);
+  if (cached) return cached;
+  if (!auth.currentUser) return null;
+
+  const inflight = inflightMediaFetches.get(mediaId);
+  if (inflight) return inflight;
+
+  const promise = (async () => {
+    try {
+      const snap = await getDoc(doc(db, 'campaigns', mediaId));
+      if (snap.exists()) {
+        const data = snap.data();
+        if (typeof data.dataUrl === 'string' && data.dataUrl.length > 0) {
+          mediaMemoryCache.set(mediaId, data.dataUrl);
+          mediaReverseCache.set(data.dataUrl, mediaId);
+          uploadedMediaIds.add(mediaId);
+          return data.dataUrl;
+        }
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, `campaigns/${mediaId}`);
+    } finally {
+      inflightMediaFetches.delete(mediaId);
+    }
+    return null;
+  })();
+
+  inflightMediaFetches.set(mediaId, promise);
+  return promise;
+}
+
+// ============================================================================
+// CANAL AO VIVO DE BAIXA LATÊNCIA:
+// 1. Primário: Firebase Realtime Database (/live/{salaId}/{sceneId}/{tokenId})
+// 2. Fallback automático em tempo real: Firestore leve (campaigns/__live_{salaId})
+//    garante arrasto ao vivo entre dispositivos mesmo se o RTDB não estiver ativado!
 // ============================================================================
 const registeredDisconnectKeys = new Set<string>();
 const localDragGeneration = new Map<string, number>();
 let rtdbWriteDenied = false;
+let rtdbConfirmedWorking = false;
+
+const liveDocOwnerByRoom = new Map<string, string>();
+const lastFirestoreLiveWriteTs = new Map<string, number>();
+const FIRESTORE_LIVE_THROTTLE_MS = 65;
 
 onAuthStateChanged(auth, () => {
   rtdbWriteDenied = false;
+  rtdbConfirmedWorking = false;
 });
 
 function sanitizeRoomKey(raw: string): string {
   return (raw || 'default').replace(/[.#$[\]/]/g, '_');
 }
 
-export function publishLiveTokenDrag(
+function getFirestoreLiveDocId(roomCode: string): string {
+  return `__live_${sanitizeRoomKey(roomCode)}`;
+}
+
+function publishFirestoreLivePacket(
   roomCode: string,
-  packet: LiveTokenDragPacket
+  packet: LiveTokenDragPacket,
+  forceImmediate: boolean = false
 ): void {
-  if (!rtdb || !auth.currentUser || rtdbWriteDenied || !roomCode || !packet.sceneId || !packet.tokenId) {
+  const currentUser = auth.currentUser;
+  if (!currentUser || !roomCode || !packet.tokenId) return;
+
+  const safeRoom = sanitizeRoomKey(roomCode);
+  const now = performance.now();
+  const lastTs = lastFirestoreLiveWriteTs.get(safeRoom) || 0;
+  if (!forceImmediate && now - lastTs < FIRESTORE_LIVE_THROTTLE_MS) {
     return;
   }
+  lastFirestoreLiveWriteTs.set(safeRoom, now);
+
+  const liveDocRef = doc(db, 'campaigns', getFirestoreLiveDocId(roomCode));
+  const ownerId = liveDocOwnerByRoom.get(safeRoom) || currentUser.uid;
+  const payload = sanitizeForFirestore({
+    ownerId,
+    kind: 'live_drag',
+    updatedAt: Date.now(),
+    drags: {
+      [packet.tokenId]: packet,
+    },
+  });
+  setDoc(liveDocRef, payload, { merge: true }).catch(() => {
+    // If another player created the live doc first and onSnapshot hasn't cached their ownerId yet, fetch and cache it once
+    getDoc(liveDocRef)
+      .then((snap) => {
+        if (snap.exists()) {
+          const existingOwner = snap.data()?.ownerId;
+          if (typeof existingOwner === 'string' && existingOwner && existingOwner !== ownerId) {
+            liveDocOwnerByRoom.set(safeRoom, existingOwner);
+            setDoc(
+              liveDocRef,
+              sanitizeForFirestore({ ...payload, ownerId: existingOwner }),
+              { merge: true }
+            ).catch(() => {});
+          }
+        }
+      })
+      .catch(() => {});
+  });
+}
+
+function clearFirestoreLivePacket(roomCode: string, tokenId: string): void {
+  const currentUser = auth.currentUser;
+  if (!currentUser || !roomCode || !tokenId) return;
+
   const safeRoom = sanitizeRoomKey(roomCode);
-  const safeScene = sanitizeRoomKey(packet.sceneId);
-  const safeToken = sanitizeRoomKey(packet.tokenId);
-  const path = `live/${safeRoom}/${safeScene}/${safeToken}`;
-  const tokenRef = ref(rtdb, path);
+  const liveDocRef = doc(db, 'campaigns', getFirestoreLiveDocId(roomCode));
+  const ownerId = liveDocOwnerByRoom.get(safeRoom) || currentUser.uid;
+  const payload = {
+    ownerId,
+    kind: 'live_drag',
+    updatedAt: Date.now(),
+    drags: {
+      [tokenId]: null,
+    },
+  };
+  setDoc(liveDocRef, payload, { merge: true }).catch(() => {
+    getDoc(liveDocRef)
+      .then((snap) => {
+        if (snap.exists()) {
+          const existingOwner = snap.data()?.ownerId;
+          if (typeof existingOwner === 'string' && existingOwner && existingOwner !== ownerId) {
+            liveDocOwnerByRoom.set(safeRoom, existingOwner);
+            setDoc(liveDocRef, { ...payload, ownerId: existingOwner }, { merge: true }).catch(
+              () => {}
+            );
+          }
+        }
+      })
+      .catch(() => {});
+  });
+}
 
-  const nextGen = (localDragGeneration.get(path) || 0) + 1;
-  localDragGeneration.set(path, nextGen);
+export function publishLiveTokenDrag(
+  roomCode: string,
+  packet: LiveTokenDragPacket,
+  forceImmediate: boolean = false
+): void {
+  if (!auth.currentUser || !roomCode || !packet.sceneId || !packet.tokenId) {
+    return;
+  }
 
-  // Registra limpeza automática no servidor (onDisconnect) no início do arrasto
-  if (!registeredDisconnectKeys.has(path)) {
-    registeredDisconnectKeys.add(path);
-    onDisconnect(tokenRef)
-      .remove()
+  // 1. Primary ultra-low-latency channel: Firebase Realtime Database
+  if (rtdb && !rtdbWriteDenied) {
+    const safeRoom = sanitizeRoomKey(roomCode);
+    const safeScene = sanitizeRoomKey(packet.sceneId);
+    const safeToken = sanitizeRoomKey(packet.tokenId);
+    const path = `live/${safeRoom}/${safeScene}/${safeToken}`;
+    const tokenRef = ref(rtdb, path);
+
+    const nextGen = (localDragGeneration.get(path) || 0) + 1;
+    localDragGeneration.set(path, nextGen);
+
+    if (!registeredDisconnectKeys.has(path)) {
+      registeredDisconnectKeys.add(path);
+      onDisconnect(tokenRef)
+        .remove()
+        .catch(() => {
+          registeredDisconnectKeys.delete(path);
+          rtdbWriteDenied = true;
+          rtdbConfirmedWorking = false;
+        });
+    }
+
+    set(tokenRef, packet)
+      .then(() => {
+        rtdbConfirmedWorking = true;
+      })
       .catch(() => {
-        registeredDisconnectKeys.delete(path);
         rtdbWriteDenied = true;
+        rtdbConfirmedWorking = false;
+        publishFirestoreLivePacket(roomCode, packet, true);
       });
   }
 
-  set(tokenRef, packet).catch(() => {
-    rtdbWriteDenied = true;
-  });
+  // 2. Automatic Firestore live-drag fallback whenever RTDB isn't confirmed active
+  if (!rtdb || rtdbWriteDenied || !rtdbConfirmedWorking) {
+    publishFirestoreLivePacket(roomCode, packet, forceImmediate);
+  }
 }
 
 export function clearLiveTokenDrag(
@@ -202,28 +390,36 @@ export function clearLiveTokenDrag(
   sceneId: string,
   tokenId: string
 ): void {
-  if (!rtdb || !auth.currentUser || rtdbWriteDenied || !roomCode || !sceneId || !tokenId) {
+  if (!auth.currentUser || !roomCode || !sceneId || !tokenId) {
     return;
   }
-  const safeRoom = sanitizeRoomKey(roomCode);
-  const safeScene = sanitizeRoomKey(sceneId);
-  const safeToken = sanitizeRoomKey(tokenId);
-  const path = `live/${safeRoom}/${safeScene}/${safeToken}`;
-  const tokenRef = ref(rtdb, path);
 
-  const clearGen = (localDragGeneration.get(path) || 0) + 1;
-  localDragGeneration.set(path, clearGen);
+  if (rtdb && !rtdbWriteDenied) {
+    const safeRoom = sanitizeRoomKey(roomCode);
+    const safeScene = sanitizeRoomKey(sceneId);
+    const safeToken = sanitizeRoomKey(tokenId);
+    const path = `live/${safeRoom}/${safeScene}/${safeToken}`;
+    const tokenRef = ref(rtdb, path);
 
-  if (registeredDisconnectKeys.has(path)) {
-    registeredDisconnectKeys.delete(path);
-    onDisconnect(tokenRef)
-      .cancel()
-      .catch(() => {});
+    const clearGen = (localDragGeneration.get(path) || 0) + 1;
+    localDragGeneration.set(path, clearGen);
+
+    if (registeredDisconnectKeys.has(path)) {
+      registeredDisconnectKeys.delete(path);
+      onDisconnect(tokenRef)
+        .cancel()
+        .catch(() => {});
+    }
+
+    remove(tokenRef).catch(() => {
+      rtdbWriteDenied = true;
+      rtdbConfirmedWorking = false;
+    });
   }
 
-  remove(tokenRef).catch(() => {
-    rtdbWriteDenied = true;
-  });
+  if (!rtdb || rtdbWriteDenied || !rtdbConfirmedWorking) {
+    clearFirestoreLivePacket(roomCode, tokenId);
+  }
 }
 
 export function subscribeToRoomLiveTokens(
@@ -232,49 +428,108 @@ export function subscribeToRoomLiveTokens(
   onPacket: (packet: LiveTokenDragPacket) => void,
   onRemoved: (tokenId: string) => void
 ): () => void {
-  if (!rtdb || !auth.currentUser || rtdbWriteDenied || !roomCode || !sceneId) return () => {};
+  if (!auth.currentUser || !roomCode || !sceneId) return () => {};
   const safeRoom = sanitizeRoomKey(roomCode);
   const safeScene = sanitizeRoomKey(sceneId);
-  const sceneLiveRef = ref(rtdb, `live/${safeRoom}/${safeScene}`);
+  const unsubs: Array<() => void> = [];
 
-  const handleSnap = (snap: { key: string | null; val: () => unknown }) => {
-    if (rtdbWriteDenied) return;
-    const data = snap.val() as LiveTokenDragPacket | null;
-    if (!data || !data.active) {
-      const removedId = data?.tokenId || snap.key;
-      if (removedId) onRemoved(removedId);
-      return;
-    }
-    if (data.tokenId && typeof data.x === 'number' && typeof data.y === 'number') {
-      onPacket(data);
-    }
-  };
+  // 1. Subscribe to Firebase Realtime Database (/live/{room}/{scene})
+  if (rtdb && !rtdbWriteDenied) {
+    const sceneLiveRef = ref(rtdb, `live/${safeRoom}/${safeScene}`);
 
-  const unsubAdd = onChildAdded(sceneLiveRef, handleSnap, () => {
-    rtdbWriteDenied = true;
-  });
-  const unsubChange = onChildChanged(sceneLiveRef, handleSnap, () => {
-    rtdbWriteDenied = true;
-  });
-  const unsubRemove = onChildRemoved(
-    sceneLiveRef,
-    (snap) => {
+    const handleSnap = (snap: { key: string | null; val: () => unknown }) => {
       if (rtdbWriteDenied) return;
+      rtdbConfirmedWorking = true;
       const data = snap.val() as LiveTokenDragPacket | null;
-      const removedTokenId = data?.tokenId || snap.key;
-      if (removedTokenId) {
-        onRemoved(removedTokenId);
+      if (!data || !data.active) {
+        const removedId = data?.tokenId || snap.key;
+        if (removedId) onRemoved(removedId);
+        return;
+      }
+      if (data.tokenId && typeof data.x === 'number' && typeof data.y === 'number') {
+        onPacket(data);
+      }
+    };
+
+    const unsubAdd = onChildAdded(sceneLiveRef, handleSnap, () => {
+      rtdbWriteDenied = true;
+      rtdbConfirmedWorking = false;
+    });
+    const unsubChange = onChildChanged(sceneLiveRef, handleSnap, () => {
+      rtdbWriteDenied = true;
+      rtdbConfirmedWorking = false;
+    });
+    const unsubRemove = onChildRemoved(
+      sceneLiveRef,
+      (snap) => {
+        if (rtdbWriteDenied) return;
+        const data = snap.val() as LiveTokenDragPacket | null;
+        const removedTokenId = data?.tokenId || snap.key;
+        if (removedTokenId) {
+          onRemoved(removedTokenId);
+        }
+      },
+      () => {
+        rtdbWriteDenied = true;
+        rtdbConfirmedWorking = false;
+      }
+    );
+
+    unsubs.push(unsubAdd, unsubChange, unsubRemove);
+  }
+
+  // 2. Always subscribe to the lightweight Firestore live-drag document (campaigns/__live_{roomCode})
+  // so even if RTDB is disabled or blocked on either client, live token dragging works seamlessly!
+  const liveDocRef = doc(db, 'campaigns', getFirestoreLiveDocId(roomCode));
+  const seenFirestoreLiveIds = new Set<string>();
+  const unsubFirestoreLive = onSnapshot(
+    liveDocRef,
+    (snap) => {
+      if (!snap.exists()) return;
+      if (snap.metadata.hasPendingWrites) return;
+      const data = snap.data();
+      if (typeof data.ownerId === 'string' && data.ownerId) {
+        liveDocOwnerByRoom.set(safeRoom, data.ownerId);
+      }
+      const drags = (data.drags || {}) as Record<string, LiveTokenDragPacket | null>;
+      const activeIdsNow = new Set<string>();
+      for (const [tokId, pkt] of Object.entries(drags)) {
+        if (
+          pkt &&
+          pkt.active &&
+          pkt.sceneId === sceneId &&
+          typeof pkt.x === 'number' &&
+          typeof pkt.y === 'number'
+        ) {
+          activeIdsNow.add(tokId);
+          seenFirestoreLiveIds.add(tokId);
+          onPacket(pkt);
+        } else if (seenFirestoreLiveIds.has(tokId)) {
+          seenFirestoreLiveIds.delete(tokId);
+          onRemoved(tokId);
+        }
+      }
+      for (const prevId of Array.from(seenFirestoreLiveIds)) {
+        if (!activeIdsNow.has(prevId)) {
+          seenFirestoreLiveIds.delete(prevId);
+          onRemoved(prevId);
+        }
       }
     },
     () => {
-      rtdbWriteDenied = true;
+      // Ignore transient listener errors on optional live doc
     }
   );
+  unsubs.push(unsubFirestoreLive);
 
   return () => {
-    unsubAdd();
-    unsubChange();
-    unsubRemove();
+    for (const fn of unsubs) {
+      try {
+        fn();
+      } catch {
+        // ignore
+      }
+    }
   };
 }
 

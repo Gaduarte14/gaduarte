@@ -49,8 +49,16 @@ import {
   publishLiveTokenDrag,
   clearLiveTokenDrag,
   subscribeToRoomLiveTokens,
+  mediaMemoryCache,
+  mediaReverseCache,
+  saveMediaDocsToFirestore,
+  fetchMediaDocFromFirestore,
   type FirebaseUser,
 } from './firebase.ts';
+import {
+  dehydrateCampaignMedia,
+  hydrateCampaignMedia,
+} from './utils/mediaStorage.ts';
 import {
   shouldAcceptRemoteLivePacket,
   STALE_DRAG_TIMEOUT_MS,
@@ -433,7 +441,24 @@ export default function App() {
   const lastLocalCampaignWriteTsRef = useRef<number>(0);
   const lastLocalMutationTsRef = useRef<number>(0);
   const lastPersistedMutationTsRef = useRef<number>(0);
+  const lastServerUpdatedAtRef = useRef<number>(0);
   const roomOwnerIdRef = useRef<string | null>(null);
+  const roomHydratedFromCloudRef = useRef<boolean>(!auth.currentUser);
+  const pendingRoleOnHydrateRef = useRef<'mestre' | 'jogador' | null>(null);
+  const activeRoomCodeRef = useRef<string>(campaign.codigoSala);
+  const activeSceneIdRef = useRef<string>(activeScene.id);
+  const firebaseUserRef = useRef<FirebaseUser | null>(firebaseUser);
+  const userRoleRef = useRef<'mestre' | 'jogador'>(userRole);
+  const userNameRef = useRef<string>(userName);
+  const latestCampaignRef = useRef<CampaignState>(campaign);
+
+  activeRoomCodeRef.current = campaign.codigoSala;
+  activeSceneIdRef.current = activeScene.id;
+  firebaseUserRef.current = firebaseUser;
+  userRoleRef.current = userRole;
+  userNameRef.current = userName;
+  latestCampaignRef.current = campaign;
+
   const localTokenCommitsRef = useRef<
     Record<
       string,
@@ -447,7 +472,7 @@ export default function App() {
     >
   >({});
 
-  // Ensures any incoming snapshot or broadcast never reverts a token currently being dragged or dropped within the last 1.2s
+  // Ensures any incoming snapshot or broadcast never reverts a token currently being dragged or dropped within the last 1.6s
   const preserveRecentLocalTokens = useCallback((scenes: MapScene[]): MapScene[] => {
     const now = Date.now();
     const activeDragId = currentlyDraggingTokenIdRef.current;
@@ -459,7 +484,7 @@ export default function App() {
         if (
           recent &&
           recent.sceneId === sc.id &&
-          (tok.id === activeDragId || now - recent.ts < 1200)
+          (tok.id === activeDragId || now - recent.ts < 1600)
         ) {
           return {
             ...tok,
@@ -474,167 +499,304 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!firebaseUser || !campaign.codigoSala) return;
-    const roomDocPath = `campaigns/${campaign.codigoSala}`;
-    const roomDocRef = doc(db, 'campaigns', campaign.codigoSala);
+    if (!firebaseUser || !campaign.codigoSala) {
+      roomHydratedFromCloudRef.current = true;
+      return;
+    }
+
+    const roomCode = campaign.codigoSala;
+    const roomDocPath = `campaigns/${roomCode}`;
+    const roomDocRef = doc(db, 'campaigns', roomCode);
+    let cancelled = false;
+
+    roomHydratedFromCloudRef.current = false;
+    lastServerUpdatedAtRef.current = 0;
+    roomOwnerIdRef.current = null;
 
     const unsub = onSnapshot(
       roomDocRef,
       (snap) => {
-        if (!snap.exists()) return;
-        // Ignore our own local latency-compensated echo so it never interrupts a subsequent drag!
+        if (cancelled) return;
+        if (!snap.exists()) {
+          roomHydratedFromCloudRef.current = true;
+          // Seed brand-new room document to Firestore if we are the GM
+          if (userRoleRef.current === 'mestre') {
+            const seedCampaign = latestCampaignRef.current;
+            if (seedCampaign.codigoSala === roomCode) {
+              const { compactCampaign, extractedMedia } = dehydrateCampaignMedia(
+                seedCampaign,
+                mediaReverseCache
+              );
+              const writeTs = Date.now();
+              lastLocalCampaignWriteTsRef.current = writeTs;
+              lastServerUpdatedAtRef.current = writeTs;
+              saveMediaDocsToFirestore(extractedMedia)
+                .then(() =>
+                  setDoc(
+                    roomDocRef,
+                    sanitizeForFirestore({
+                      ownerId: firebaseUser.uid,
+                      updatedBySessionId: sessionIdRef.current,
+                      codigoSala: roomCode,
+                      nomeCampanha: seedCampaign.nomeCampanha,
+                      campaign: compactCampaign,
+                      updatedAt: writeTs,
+                    }),
+                    { merge: true }
+                  )
+                )
+                .catch((err) => {
+                  handleFirestoreError(err, OperationType.WRITE, roomDocPath);
+                });
+            }
+          }
+          return;
+        }
+
+        // Ignore our own local latency-compensated echo so it never interrupts an active drag or edit!
         if (snap.metadata.hasPendingWrites) return;
+
         const data = snap.data();
         if (typeof data.ownerId === 'string' && data.ownerId) {
           roomOwnerIdRef.current = data.ownerId;
         }
+
         const remoteCampaign = data.campaign as CampaignState | undefined;
         if (
-          remoteCampaign &&
-          Array.isArray(remoteCampaign.cenas) &&
-          Array.isArray(remoteCampaign.fichas)
+          !remoteCampaign ||
+          !Array.isArray(remoteCampaign.cenas) ||
+          !Array.isArray(remoteCampaign.fichas)
         ) {
-          const { cleaned, didChange: legacyWasCleaned } =
-            sanitizeLegacyCampaignState(remoteCampaign);
+          roomHydratedFromCloudRef.current = true;
+          return;
+        }
 
-          // If this snapshot came from our own tab within 3.5s AND did not need legacy cleanup, skip echo
-          if (
-            !legacyWasCleaned &&
-            data.updatedBySessionId === sessionIdRef.current &&
-            Date.now() - lastLocalCampaignWriteTsRef.current < 3500
-          ) {
+        const wasInitialHydration = !roomHydratedFromCloudRef.current;
+        roomHydratedFromCloudRef.current = true;
+
+        const hasPendingLocalEdit =
+          lastLocalMutationTsRef.current > lastPersistedMutationTsRef.current;
+        const isOwnRecentEcho =
+          !wasInitialHydration &&
+          data.updatedBySessionId === sessionIdRef.current &&
+          (hasPendingLocalEdit || Date.now() - lastLocalCampaignWriteTsRef.current < 4500);
+
+        const { cleaned, didChange: legacyWasCleaned } =
+          sanitizeLegacyCampaignState(remoteCampaign);
+
+        if (isOwnRecentEcho && !legacyWasCleaned) {
+          if (typeof data.updatedAt === 'number' && data.updatedAt > lastServerUpdatedAtRef.current) {
+            lastServerUpdatedAtRef.current = data.updatedAt;
+          }
+          return;
+        }
+
+        // Reject out-of-order older snapshots so tokens & maps never teleport backwards!
+        if (typeof data.updatedAt === 'number') {
+          if (!wasInitialHydration && data.updatedAt < lastServerUpdatedAtRef.current) {
             return;
           }
-
-          isFirestoreCampaignSnapshotRef.current = true;
-          isRemoteUpdateRef.current = true;
-          setCampaign((prev) => ({
-            ...cleaned,
-            cenas: preserveRecentLocalTokens(cleaned.cenas),
-            logsCombate:
-              Array.isArray(cleaned.logsCombate) && cleaned.logsCombate.length > 0
-                ? cleaned.logsCombate
-                : prev.logsCombate,
-          }));
-
-          // Permanently persist the sanitized state back to Firestore if legacy demo items/walls were removed!
-          if (legacyWasCleaned) {
-            setDoc(
-              roomDocRef,
-              sanitizeForFirestore({
-                ownerId: roomOwnerIdRef.current || firebaseUser.uid,
-                updatedBySessionId: sessionIdRef.current,
-                codigoSala: cleaned.codigoSala,
-                nomeCampanha: cleaned.nomeCampanha,
-                campaign: cleaned,
-                updatedAt: Date.now(),
-              }),
-              { merge: true }
-            ).catch(() => {});
-          }
-
-          window.setTimeout(() => {
-            isRemoteUpdateRef.current = false;
-            isFirestoreCampaignSnapshotRef.current = false;
-          }, 25);
+          lastServerUpdatedAtRef.current = data.updatedAt;
         }
+
+        const { hydrated: hydratedCampaign, missingIds } = hydrateCampaignMedia(
+          cleaned,
+          mediaMemoryCache
+        );
+
+        let nextFichas = hydratedCampaign.fichas;
+        let shouldPersistPlayerClaim = false;
+        if (pendingRoleOnHydrateRef.current === 'jogador') {
+          pendingRoleOnHydrateRef.current = null;
+          const alreadyOwned = hydratedCampaign.fichas.find(
+            (f) => f.ocupadoPorSessionId === sessionIdRef.current
+          );
+          const targetSheet =
+            alreadyOwned ||
+            hydratedCampaign.fichas.find(
+              (f) =>
+                !f.ehMestreOculto &&
+                (!f.ocupadoPorSessionId || f.ocupadoPorSessionId === sessionIdRef.current)
+            );
+          if (targetSheet) {
+            setActivePlayingSheetId(targetSheet.id);
+            const claimRes = claimCharacterSheetForPlayer(
+              hydratedCampaign.fichas,
+              targetSheet.id,
+              sessionIdRef.current,
+              userNameRef.current,
+              'jogador'
+            );
+            if (claimRes.claimed) {
+              nextFichas = claimRes.updatedSheets;
+              shouldPersistPlayerClaim = !alreadyOwned;
+            }
+          }
+        } else if (wasInitialHydration) {
+          pendingRoleOnHydrateRef.current = null;
+        }
+
+        isFirestoreCampaignSnapshotRef.current = true;
+        isRemoteUpdateRef.current = true;
+        setCampaign((prev) => ({
+          ...hydratedCampaign,
+          fichas: nextFichas,
+          cenas: preserveRecentLocalTokens(hydratedCampaign.cenas),
+          logsCombate:
+            Array.isArray(hydratedCampaign.logsCombate) &&
+            hydratedCampaign.logsCombate.length > 0
+              ? hydratedCampaign.logsCombate
+              : prev.logsCombate,
+        }));
+
+        // Fetch any externalized map/token images in parallel and hydrate seamlessly once downloaded
+        if (missingIds.length > 0) {
+          Promise.all(missingIds.map((id) => fetchMediaDocFromFirestore(id))).then(() => {
+            if (cancelled || activeRoomCodeRef.current !== roomCode) return;
+            isFirestoreCampaignSnapshotRef.current = true;
+            isRemoteUpdateRef.current = true;
+            setCampaign((prev) => {
+              if (prev.codigoSala !== roomCode) return prev;
+              const { hydrated: resolved } = hydrateCampaignMedia(
+                prev,
+                mediaMemoryCache
+              );
+              return resolved;
+            });
+            window.setTimeout(() => {
+              isRemoteUpdateRef.current = false;
+              isFirestoreCampaignSnapshotRef.current = false;
+            }, 25);
+          });
+        }
+
+        if (shouldPersistPlayerClaim) {
+          lastLocalMutationTsRef.current = Date.now();
+        }
+
+        // Permanently persist the sanitized state back to Firestore if legacy demo items/walls were removed!
+        if (legacyWasCleaned) {
+          const { compactCampaign, extractedMedia } = dehydrateCampaignMedia(
+            cleaned,
+            mediaReverseCache
+          );
+          const cleanTs = Date.now();
+          lastLocalCampaignWriteTsRef.current = cleanTs;
+          saveMediaDocsToFirestore(extractedMedia)
+            .then(() =>
+              setDoc(
+                roomDocRef,
+                sanitizeForFirestore({
+                  ownerId: roomOwnerIdRef.current || firebaseUser.uid,
+                  updatedBySessionId: sessionIdRef.current,
+                  codigoSala: cleaned.codigoSala,
+                  nomeCampanha: cleaned.nomeCampanha,
+                  campaign: compactCampaign,
+                  updatedAt: cleanTs,
+                }),
+                { merge: true }
+              )
+            )
+            .catch(() => {});
+        }
+
+        window.setTimeout(() => {
+          isRemoteUpdateRef.current = false;
+          isFirestoreCampaignSnapshotRef.current = false;
+        }, 25);
       },
       (err) => {
+        roomHydratedFromCloudRef.current = true;
         handleFirestoreError(err, OperationType.GET, roomDocPath);
       }
     );
 
-    // Also proactively sanitize legacy `campaigns/OWL-5E26` in Firestore if it exists
-    const legacyOwlRef = doc(db, 'campaigns', 'OWL-5E26');
-    const unsubLegacy = onSnapshot(
-      legacyOwlRef,
-      (snap) => {
-        if (!snap.exists()) return;
-        const data = snap.data();
-        const remoteCamp = data.campaign as CampaignState | undefined;
-        if (remoteCamp) {
-          const { cleaned, didChange } = sanitizeLegacyCampaignState(remoteCamp);
-          if (didChange) {
-            setDoc(
-              legacyOwlRef,
-              sanitizeForFirestore({
-                ...data,
-                codigoSala: 'RPT-5E26',
-                campaign: cleaned,
-                updatedAt: Date.now(),
-              }),
-              { merge: true }
-            ).catch(() => {});
-            setDoc(
-              doc(db, 'campaigns', 'RPT-5E26'),
-              sanitizeForFirestore({
-                ownerId: data.ownerId || firebaseUser.uid,
-                updatedBySessionId: sessionIdRef.current,
-                codigoSala: 'RPT-5E26',
-                nomeCampanha: cleaned.nomeCampanha,
-                campaign: cleaned,
-                updatedAt: Date.now(),
-              }),
-              { merge: true }
-            ).catch(() => {});
-          }
-        }
-      },
-      () => {}
-    );
-
     return () => {
+      cancelled = true;
       unsub();
-      unsubLegacy();
     };
   }, [firebaseUser, campaign.codigoSala, preserveRecentLocalTokens]);
 
-  // Debounced Firestore write (setDoc) ONLY when a local mutation has occurred (never echoes remote updates!)
+  // Debounced Firestore write (setDoc) ONLY after room hydration and ONLY on genuine local mutations!
+  // Heavy base64 maps/tokens are automatically externalized into campaigns/__media_{hash} so the main
+  // room document NEVER exceeds Firestore's 1 MiB limit and maps/tokens never fail to save or revert!
   useEffect(() => {
     if (
       !firebaseUser ||
       !campaign.codigoSala ||
+      !roomHydratedFromCloudRef.current ||
       isFirestoreCampaignSnapshotRef.current ||
       lastLocalMutationTsRef.current <= lastPersistedMutationTsRef.current
     ) {
       return;
     }
     const mutationToPersist = lastLocalMutationTsRef.current;
+    const roomCodeSnap = campaign.codigoSala;
+    const campaignSnapshot = campaign;
+    let cancelled = false;
+
     const timer = window.setTimeout(() => {
-      lastPersistedMutationTsRef.current = mutationToPersist;
-      lastLocalCampaignWriteTsRef.current = Date.now();
-      const roomDocPath = `campaigns/${campaign.codigoSala}`;
-      const roomDocRef = doc(db, 'campaigns', campaign.codigoSala);
-      setDoc(
-        roomDocRef,
-        sanitizeForFirestore({
-          ownerId: roomOwnerIdRef.current || firebaseUser.uid,
-          updatedBySessionId: sessionIdRef.current,
-          codigoSala: campaign.codigoSala,
-          nomeCampanha: campaign.nomeCampanha,
-          campaign,
-          updatedAt: Date.now(),
-        }),
-        { merge: true }
-      ).catch((err) => {
-        handleFirestoreError(err, OperationType.WRITE, roomDocPath);
-      });
-    }, 250);
-    return () => window.clearTimeout(timer);
+      if (cancelled || activeRoomCodeRef.current !== roomCodeSnap) return;
+      (async () => {
+        try {
+          lastPersistedMutationTsRef.current = mutationToPersist;
+          lastLocalCampaignWriteTsRef.current = Date.now();
+
+          const { compactCampaign, extractedMedia } = dehydrateCampaignMedia(
+            campaignSnapshot,
+            mediaReverseCache
+          );
+          await saveMediaDocsToFirestore(extractedMedia);
+          if (cancelled || activeRoomCodeRef.current !== roomCodeSnap) return;
+
+          const writeTs = Date.now();
+          lastLocalCampaignWriteTsRef.current = writeTs;
+          if (writeTs > lastServerUpdatedAtRef.current) {
+            lastServerUpdatedAtRef.current = writeTs;
+          }
+
+          const roomDocPath = `campaigns/${roomCodeSnap}`;
+          const roomDocRef = doc(db, 'campaigns', roomCodeSnap);
+          await setDoc(
+            roomDocRef,
+            sanitizeForFirestore({
+              ownerId: roomOwnerIdRef.current || firebaseUser.uid,
+              updatedBySessionId: sessionIdRef.current,
+              codigoSala: roomCodeSnap,
+              nomeCampanha: campaignSnapshot.nomeCampanha,
+              campaign: compactCampaign,
+              updatedAt: writeTs,
+            }),
+            { merge: true }
+          );
+          lastLocalCampaignWriteTsRef.current = Date.now();
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, `campaigns/${roomCodeSnap}`);
+        }
+      })();
+    }, 120);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [campaign, firebaseUser]);
 
-  // Sync state to BroadcastChannel + WebSocket (Firestore is persisted asynchronously above for locked 60 FPS)
+  // Sync state to BroadcastChannel + WebSocket (Firestore is persisted asynchronously above for locked Unlimited FPS)
   const commitCampaignState = (updater: (prev: CampaignState) => CampaignState) => {
     lastLocalMutationTsRef.current = Date.now();
     setCampaign((prev) => {
       const next = updater(prev);
       next.nomesCampanha = syncCampaignCharacterNames(next.nomesCampanha || [], next.fichas || []);
+      const roomCode = next.codigoSala || activeRoomCodeRef.current;
       if (!isRemoteUpdateRef.current) {
         if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-          wsRef.current.send(JSON.stringify({ type: 'campaign:update', payload: next }));
+          wsRef.current.send(
+            JSON.stringify({ type: 'campaign:update', roomCode, payload: next })
+          );
         }
         if (bcRef.current) {
-          bcRef.current.postMessage({ type: 'campaign:state', payload: next });
+          bcRef.current.postMessage({ type: 'campaign:state', roomCode, payload: next });
         }
       }
       return next;
@@ -683,6 +845,8 @@ export default function App() {
    * Appends the roll entry to the table state and broadcasts it over the real-time sync channel.
    */
   const pushRoll = (entry: CombatLogEntry) => {
+    lastLocalMutationTsRef.current = Date.now();
+    const roomCode = activeRoomCodeRef.current;
     setCampaign((prev) => {
       if (prev.logsCombate.some((l) => l.id === entry.id)) return prev;
       return {
@@ -692,15 +856,18 @@ export default function App() {
     });
 
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: 'roll:push', payload: entry }));
+      wsRef.current.send(JSON.stringify({ type: 'roll:push', roomCode, payload: entry }));
     }
     if (bcRef.current) {
-      bcRef.current.postMessage({ type: 'roll:pushed', payload: entry });
+      bcRef.current.postMessage({ type: 'roll:pushed', roomCode, payload: entry });
     }
   };
 
-  // Process incoming ephemeral live token drag packet (validates echo, sequence, and staleness)
+  // Process incoming ephemeral live token drag packet (validates scene, echo, sequence, and staleness)
   const handleIncomingLivePacket = useCallback((packet: LiveTokenDragPacket) => {
+    if (packet.sceneId && packet.sceneId !== activeSceneIdRef.current) {
+      return;
+    }
     const myMoverId = sessionIdRef.current;
     const myDraggingTokenId = currentlyDraggingTokenIdRef.current;
     const lastAccepted = lastAcceptedPacketRef.current[packet.tokenId] || null;
@@ -734,16 +901,19 @@ export default function App() {
     });
   }, []);
 
-  // Subscribe to Firebase Realtime Database (/live/{roomCode}/{sceneId}) + prune stale drags
+  // Subscribe to Firebase Realtime Database + Firestore Live-Drag fallback (/live/{roomCode}/{sceneId})
+  // CRITICAL: depends on `firebaseUser` so subscription activates immediately once Firebase Auth resolves!
   useEffect(() => {
     if (!campaign.codigoSala || !activeScene.id) return;
     setRemoteLiveDrags({});
-    const unsubRtdb = subscribeToRoomLiveTokens(
-      campaign.codigoSala,
-      activeScene.id,
-      handleIncomingLivePacket,
-      handleRemoteTokenDragCleared
-    );
+    const unsubLive = firebaseUser
+      ? subscribeToRoomLiveTokens(
+          campaign.codigoSala,
+          activeScene.id,
+          handleIncomingLivePacket,
+          handleRemoteTokenDragCleared
+        )
+      : () => {};
 
     const pruneTimer = window.setInterval(() => {
       const now = Date.now();
@@ -763,16 +933,48 @@ export default function App() {
     }, 1000);
 
     return () => {
-      unsubRtdb();
+      unsubLive();
       window.clearInterval(pruneTimer);
     };
-  }, [campaign.codigoSala, activeScene.id, handleIncomingLivePacket, handleRemoteTokenDragCleared]);
+  }, [
+    firebaseUser,
+    campaign.codigoSala,
+    activeScene.id,
+    handleIncomingLivePacket,
+    handleRemoteTokenDragCleared,
+  ]);
 
-  // Connect to Real-Time WebSocket + BroadcastChannel
+  // Re-register room on WebSocket whenever user switches room
   useEffect(() => {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN && campaign.codigoSala) {
+      wsRef.current.send(
+        JSON.stringify({
+          type: 'session:register',
+          roomCode: campaign.codigoSala,
+          payload: {
+            sessionId: sessionIdRef.current,
+            userName: userNameRef.current,
+            requestedRole: userRoleRef.current,
+            roomCode: campaign.codigoSala,
+          },
+        })
+      );
+    }
+  }, [campaign.codigoSala]);
+
+  // Connect to Real-Time WebSocket + BroadcastChannel (strictly scoped by roomCode)
+  useEffect(() => {
+    const matchesCurrentRoom = (msgRoomCode?: unknown): boolean => {
+      if (typeof msgRoomCode !== 'string' || !msgRoomCode.trim()) return true;
+      return msgRoomCode.trim().toUpperCase() === activeRoomCodeRef.current.trim().toUpperCase();
+    };
+
     if (typeof BroadcastChannel !== 'undefined') {
       const bc = new BroadcastChannel('owlbear_quest_vtt_channel');
       bc.onmessage = (ev) => {
+        const msgRoom = ev.data?.roomCode || ev.data?.payload?.codigoSala || ev.data?.payload?.roomCode;
+        if (!matchesCurrentRoom(msgRoom)) return;
+
         if (ev.data?.type === 'token:live_drag' && ev.data.payload) {
           handleIncomingLivePacket(ev.data.payload as LiveTokenDragPacket);
         } else if (ev.data?.type === 'token:live_clear' && ev.data.payload?.tokenId) {
@@ -819,10 +1021,14 @@ export default function App() {
           const { cleaned: incomingPayload } = sanitizeLegacyCampaignState(
             ev.data.payload as CampaignState
           );
+          const { hydrated: hydratedCampaign } = hydrateCampaignMedia(
+            incomingPayload,
+            mediaMemoryCache
+          );
           setCampaign((prev) => ({
-            ...incomingPayload,
-            cenas: Array.isArray(incomingPayload.cenas)
-              ? preserveRecentLocalTokens(incomingPayload.cenas)
+            ...hydratedCampaign,
+            cenas: Array.isArray(hydratedCampaign.cenas)
+              ? preserveRecentLocalTokens(hydratedCampaign.cenas)
               : prev.cenas,
           }));
           window.setTimeout(() => {
@@ -861,10 +1067,12 @@ export default function App() {
           ws?.send(
             JSON.stringify({
               type: 'session:register',
+              roomCode: activeRoomCodeRef.current,
               payload: {
-                sessionId,
-                userName,
-                requestedRole: userRole,
+                sessionId: sessionIdRef.current,
+                userName: userNameRef.current,
+                requestedRole: userRoleRef.current,
+                roomCode: activeRoomCodeRef.current,
               },
             })
           );
@@ -873,26 +1081,40 @@ export default function App() {
         ws.onmessage = (event) => {
           try {
             const msg = JSON.parse(event.data);
+            const msgRoom = msg.roomCode || msg.payload?.codigoSala || msg.payload?.roomCode;
+            if (!matchesCurrentRoom(msgRoom)) return;
+
             if (msg.type === 'token:live_drag' && msg.payload) {
               handleIncomingLivePacket(msg.payload as LiveTokenDragPacket);
             } else if (msg.type === 'token:live_clear' && msg.payload?.tokenId) {
               handleRemoteTokenDragCleared(msg.payload.tokenId);
             } else if (msg.type === 'campaign:init' || msg.type === 'campaign:state') {
+              // When signed into Firebase, Firestore is the authoritative cloud database:
+              // never allow ephemeral WebSocket `campaign:init` on reconnect to overwrite cloud maps/tokens!
+              if (msg.type === 'campaign:init' && firebaseUserRef.current) {
+                return;
+              }
               if (msg.payload) {
                 isRemoteUpdateRef.current = true;
                 isFirestoreCampaignSnapshotRef.current = true;
                 const { cleaned } = sanitizeLegacyCampaignState(
                   msg.payload as CampaignState
                 );
-                const incomingCenas = Array.isArray(cleaned.cenas) ? cleaned.cenas : [];
+                const { hydrated: hydratedCampaign } = hydrateCampaignMedia(
+                  cleaned,
+                  mediaMemoryCache
+                );
+                const incomingCenas = Array.isArray(hydratedCampaign.cenas)
+                  ? hydratedCampaign.cenas
+                  : [];
                 setCampaign((prev) => ({
-                  ...cleaned,
+                  ...hydratedCampaign,
                   cenas:
                     incomingCenas.length > 0
                       ? preserveRecentLocalTokens(incomingCenas)
                       : prev.cenas,
-                  mestreSessionId: cleaned.mestreSessionId ?? prev.mestreSessionId,
-                  mestreNome: cleaned.mestreNome ?? prev.mestreNome,
+                  mestreSessionId: hydratedCampaign.mestreSessionId ?? prev.mestreSessionId,
+                  mestreNome: hydratedCampaign.mestreNome ?? prev.mestreNome,
                 }));
                 window.setTimeout(() => {
                   isRemoteUpdateRef.current = false;
@@ -967,10 +1189,12 @@ export default function App() {
       if (currentlyDraggingTokenIdRef.current === tokenId) {
         currentlyDraggingTokenIdRef.current = null;
       }
-      clearLiveTokenDrag(campaign.codigoSala, activeScene.id, tokenId);
+      const roomCode = campaign.codigoSala;
+      clearLiveTokenDrag(roomCode, activeScene.id, tokenId);
       if (bcRef.current) {
         bcRef.current.postMessage({
           type: 'token:live_clear',
+          roomCode,
           payload: { sceneId: activeScene.id, tokenId },
         });
       }
@@ -978,6 +1202,7 @@ export default function App() {
         wsRef.current.send(
           JSON.stringify({
             type: 'token:live_clear',
+            roomCode,
             payload: { sceneId: activeScene.id, tokenId },
           })
         );
@@ -987,8 +1212,7 @@ export default function App() {
   );
 
   // Two-Path Real-Time Token Movement Handler:
-  // Two-Path Real-Time Token Movement Handler:
-  // 1. Live Drag (isLiveDrag === true): sends 164-byte packet via Firebase RTDB + BroadcastChannel + WS, 0 Firestore writes.
+  // 1. Live Drag (isLiveDrag === true): sends ~164-byte packet via Firebase RTDB (+ automatic Firestore live fallback) + BroadcastChannel + WS.
   // 2. Final Drop (isLiveDrag === false): commits final position + Fog Memory trail BEFORE clearing live drag so tokens NEVER snap back!
   const handleMoveToken = (
     tokenId: string,
@@ -999,6 +1223,7 @@ export default function App() {
     updatedMemory?: ExploredFogCircle[]
   ) => {
     const nowTs = Date.now();
+    const roomCode = campaign.codigoSala;
     localTokenCommitsRef.current[tokenId] = {
       sceneId: activeScene.id,
       x: newX,
@@ -1023,17 +1248,19 @@ export default function App() {
         active: true,
       };
 
-      // 1. Firebase Realtime Database (/live/{roomCode}/{sceneId}/{tokenId})
-      publishLiveTokenDrag(campaign.codigoSala, packet);
+      // 1. Firebase Realtime Database + automatic Firestore live-drag channel
+      publishLiveTokenDrag(roomCode, packet);
 
       // 2. BroadcastChannel (instant cross-tab sync in same browser)
       if (bcRef.current) {
-        bcRef.current.postMessage({ type: 'token:live_drag', payload: packet });
+        bcRef.current.postMessage({ type: 'token:live_drag', roomCode, payload: packet });
       }
 
       // 3. WebSocket (instant LAN/server sync)
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({ type: 'token:live_drag', payload: packet }));
+        wsRef.current.send(
+          JSON.stringify({ type: 'token:live_drag', roomCode, payload: packet })
+        );
       }
       return;
     }
@@ -1091,6 +1318,7 @@ export default function App() {
     if (bcRef.current) {
       bcRef.current.postMessage({
         type: 'token:moved',
+        roomCode,
         payload: {
           sceneId: activeScene.id,
           tokenId,
@@ -1105,6 +1333,7 @@ export default function App() {
       wsRef.current.send(
         JSON.stringify({
           type: 'token:move',
+          roomCode,
           payload: {
             sceneId: activeScene.id,
             tokenId,
@@ -1116,7 +1345,7 @@ export default function App() {
       );
     }
 
-    // 3. Publish final snapped position to RTDB and clean up ephemeral node after Firestore syncs
+    // 3. Flush final snapped position immediately to live channel and clean up after Firestore syncs
     const finalPacket: LiveTokenDragPacket = {
       tokenId,
       sceneId: activeScene.id,
@@ -1129,15 +1358,14 @@ export default function App() {
       ts: nowTs,
       active: true,
     };
-    publishLiveTokenDrag(campaign.codigoSala, finalPacket);
+    publishLiveTokenDrag(roomCode, finalPacket, true);
 
-    const roomCodeSnap = campaign.codigoSala;
     const sceneIdSnap = activeScene.id;
     window.setTimeout(() => {
       if (currentlyDraggingTokenIdRef.current !== tokenId) {
-        clearLiveTokenDrag(roomCodeSnap, sceneIdSnap, tokenId);
+        clearLiveTokenDrag(roomCode, sceneIdSnap, tokenId);
       }
-    }, 650);
+    }, 750);
   };
 
   const handleUpdateToken = (updatedToken: MapToken) => {
@@ -2946,41 +3174,77 @@ export default function App() {
             const enforcedRole = resolveRoomRoleForEntry(room);
             handleChangeUserRole(enforcedRole);
             setSheetClaimError('');
-            commitCampaignState((prev) => {
-              let nextFichas = prev.fichas;
-              if (enforcedRole === 'jogador') {
-                const alreadyOwned = prev.fichas.find(
-                  (f) => f.ocupadoPorSessionId === sessionId
-                );
-                const targetSheet =
-                  alreadyOwned ||
-                  prev.fichas.find(
-                    (f) =>
-                      !f.ehMestreOculto &&
-                      (!f.ocupadoPorSessionId || f.ocupadoPorSessionId === sessionId)
+
+            const targetCode = room.codigo;
+            const isSwitchingRoom = targetCode !== campaign.codigoSala;
+
+            if (isSwitchingRoom) {
+              activeRoomCodeRef.current = targetCode;
+              roomHydratedFromCloudRef.current = !firebaseUser;
+              lastServerUpdatedAtRef.current = 0;
+              lastLocalMutationTsRef.current = 0;
+              lastPersistedMutationTsRef.current = 0;
+              roomOwnerIdRef.current = null;
+              setRemoteLiveDrags({});
+              if (firebaseUser) {
+                pendingRoleOnHydrateRef.current = enforcedRole;
+              }
+            }
+
+            // NEVER call commitCampaignState here when switching rooms — doing so would
+            // overwrite the cloud Firestore room with INITIAL_CAMPAIGN_STATE before onSnapshot loads it!
+            if (isSwitchingRoom && firebaseUser) {
+              setCampaign({
+                ...INITIAL_CAMPAIGN_STATE,
+                nomeCampanha: room.nome,
+                codigoSala: targetCode,
+                capaCampanhaUrl: room.imagemMesaUrl || INITIAL_CAMPAIGN_STATE.capaCampanhaUrl,
+                mestreSessionId: enforcedRole === 'mestre' ? sessionId : null,
+                mestreNome: enforcedRole === 'mestre' ? userName : 'Mestre',
+              });
+            } else {
+              let claimedSheetForLocal = false;
+              setCampaign((prev) => {
+                let nextFichas = prev.fichas;
+                if (enforcedRole === 'jogador') {
+                  const alreadyOwned = prev.fichas.find(
+                    (f) => f.ocupadoPorSessionId === sessionId
                   );
-                if (targetSheet) {
-                  setActivePlayingSheetId(targetSheet.id);
-                  const claimRes = claimCharacterSheetForPlayer(
-                    prev.fichas,
-                    targetSheet.id,
-                    sessionId,
-                    userName,
-                    'jogador'
-                  );
-                  if (claimRes.claimed) {
-                    nextFichas = claimRes.updatedSheets;
+                  const targetSheet =
+                    alreadyOwned ||
+                    prev.fichas.find(
+                      (f) =>
+                        !f.ehMestreOculto &&
+                        (!f.ocupadoPorSessionId || f.ocupadoPorSessionId === sessionId)
+                    );
+                  if (targetSheet) {
+                    setActivePlayingSheetId(targetSheet.id);
+                    const claimRes = claimCharacterSheetForPlayer(
+                      prev.fichas,
+                      targetSheet.id,
+                      sessionId,
+                      userName,
+                      'jogador'
+                    );
+                    if (claimRes.claimed) {
+                      nextFichas = claimRes.updatedSheets;
+                      claimedSheetForLocal = !alreadyOwned;
+                    }
                   }
                 }
+                return {
+                  ...prev,
+                  fichas: nextFichas,
+                  nomeCampanha: room.nome,
+                  codigoSala: targetCode,
+                  capaCampanhaUrl: room.imagemMesaUrl || prev.capaCampanhaUrl,
+                };
+              });
+              if (claimedSheetForLocal) {
+                lastLocalMutationTsRef.current = Date.now();
               }
-              return {
-                ...prev,
-                fichas: nextFichas,
-                nomeCampanha: room.nome,
-                codigoSala: room.codigo,
-                capaCampanhaUrl: room.imagemMesaUrl || prev.capaCampanhaUrl,
-              };
-            });
+            }
+
             setShowRoomsScreen(false);
             setShowCampaignHub(true);
           }}

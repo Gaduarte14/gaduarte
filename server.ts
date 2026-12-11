@@ -11,30 +11,45 @@ import type { CampaignState } from './src/types/vtt.ts';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Authoritative server-side campaign state
-let serverCampaignState: CampaignState = structuredClone(INITIAL_CAMPAIGN_STATE);
-const clientSessions = new Map<WebSocket, { sessionId: string; userName: string }>();
+interface ClientSessionInfo {
+  sessionId: string;
+  userName: string;
+  roomCode: string;
+  activeDrag?: { roomCode: string; sceneId: string; tokenId: string };
+}
+
+// Per-room in-memory state (strictly isolated by roomCode so rooms never clobber each other)
+const roomStates = new Map<string, CampaignState>();
+roomStates.set(INITIAL_CAMPAIGN_STATE.codigoSala, structuredClone(INITIAL_CAMPAIGN_STATE));
+const clientSessions = new Map<WebSocket, ClientSessionInfo>();
+
+function getRoomState(roomCode: string): CampaignState | undefined {
+  return roomStates.get((roomCode || INITIAL_CAMPAIGN_STATE.codigoSala).toUpperCase());
+}
 
 async function startServer() {
   const app = express();
   const server = http.createServer(app);
 
-  // Support high-resolution lossless image uploads in JSON payloads up to 50MB
+  // Support high-resolution image uploads in JSON payloads up to 50MB
   app.use(express.json({ limit: '50mb' }));
 
   // REST API fallback & state inspection
-  app.get('/api/campaign', (_req, res) => {
-    res.json(serverCampaignState);
+  app.get('/api/campaign', (req, res) => {
+    const code = String(req.query.room || INITIAL_CAMPAIGN_STATE.codigoSala).toUpperCase();
+    res.json(getRoomState(code) || INITIAL_CAMPAIGN_STATE);
   });
 
   app.post('/api/campaign/sync', (req, res) => {
     if (req.body && req.body.state) {
-      serverCampaignState = req.body.state;
-      serverCampaignState.nomesCampanha = syncCampaignCharacterNames(
-        serverCampaignState.nomesCampanha || [],
-        serverCampaignState.fichas || []
+      const incoming = req.body.state as CampaignState;
+      const roomCode = (incoming.codigoSala || INITIAL_CAMPAIGN_STATE.codigoSala).toUpperCase();
+      incoming.nomesCampanha = syncCampaignCharacterNames(
+        incoming.nomesCampanha || [],
+        incoming.fichas || []
       );
-      broadcast({ type: 'campaign:state', payload: serverCampaignState });
+      roomStates.set(roomCode, incoming);
+      broadcastToRoom(roomCode, { type: 'campaign:state', roomCode, payload: incoming });
       res.json({ ok: true });
       return;
     }
@@ -44,24 +59,19 @@ async function startServer() {
   // WebSocket Server on the same HTTP server (port 3000)
   const wss = new WebSocketServer({ server, path: '/ws' });
 
-  function broadcast(message: unknown, excludeClient?: WebSocket) {
+  function broadcastToRoom(roomCode: string, message: unknown, excludeClient?: WebSocket) {
+    const targetRoom = (roomCode || INITIAL_CAMPAIGN_STATE.codigoSala).toUpperCase();
     const raw = JSON.stringify(message);
     for (const client of wss.clients) {
-      if (client !== excludeClient && client.readyState === WebSocket.OPEN) {
+      if (client === excludeClient || client.readyState !== WebSocket.OPEN) continue;
+      const info = clientSessions.get(client);
+      if (!info || info.roomCode === targetRoom) {
         client.send(raw);
       }
     }
   }
 
   wss.on('connection', (ws) => {
-    // Immediately send authoritative state upon connection
-    ws.send(
-      JSON.stringify({
-        type: 'campaign:init',
-        payload: serverCampaignState,
-      })
-    );
-
     ws.on('message', (data) => {
       try {
         const msg = JSON.parse(data.toString());
@@ -69,116 +79,184 @@ async function startServer() {
 
         switch (msg.type) {
           case 'session:register': {
-            const { sessionId, userName, requestedRole } = msg.payload || {};
+            const { sessionId, userName, requestedRole, roomCode: rawRoom } = msg.payload || {};
             if (!sessionId) break;
-            clientSessions.set(ws, { sessionId, userName: userName || 'Jogador' });
+            const roomCode = String(rawRoom || INITIAL_CAMPAIGN_STATE.codigoSala).toUpperCase();
+            clientSessions.set(ws, {
+              sessionId,
+              userName: userName || 'Jogador',
+              roomCode,
+            });
 
-            if (requestedRole !== 'jogador') {
-              serverCampaignState.mestreSessionId = sessionId;
-              serverCampaignState.mestreNome = userName || 'Mestre (GM)';
+            const existingRoom = roomStates.get(roomCode);
+            if (existingRoom) {
+              if (requestedRole !== 'jogador') {
+                existingRoom.mestreSessionId = sessionId;
+                existingRoom.mestreNome = userName || 'Mestre (GM)';
+              }
+              ws.send(
+                JSON.stringify({
+                  type: 'campaign:init',
+                  roomCode,
+                  payload: existingRoom,
+                })
+              );
             }
             break;
           }
           case 'gm:claim': {
-            const { sessionId, userName } = msg.payload || {};
+            const { sessionId, userName, roomCode: rawRoom } = msg.payload || {};
             if (!sessionId) break;
-            serverCampaignState.mestreSessionId = sessionId;
-            serverCampaignState.mestreNome = userName || 'Mestre (GM)';
-            broadcast({
+            const info = clientSessions.get(ws);
+            const roomCode = String(
+              rawRoom || info?.roomCode || INITIAL_CAMPAIGN_STATE.codigoSala
+            ).toUpperCase();
+            const roomState = roomStates.get(roomCode);
+            if (roomState) {
+              roomState.mestreSessionId = sessionId;
+              roomState.mestreNome = userName || 'Mestre (GM)';
+            }
+            broadcastToRoom(roomCode, {
               type: 'gm:lock_update',
+              roomCode,
               payload: {
-                mestreSessionId: serverCampaignState.mestreSessionId,
-                mestreNome: serverCampaignState.mestreNome,
+                mestreSessionId: sessionId,
+                mestreNome: userName || 'Mestre (GM)',
               },
             });
             break;
           }
           case 'gm:release': {
-            const { sessionId } = msg.payload || {};
-            if (serverCampaignState.mestreSessionId === sessionId) {
-              serverCampaignState.mestreSessionId = null;
-              serverCampaignState.mestreNome = null;
+            const { sessionId, roomCode: rawRoom } = msg.payload || {};
+            const info = clientSessions.get(ws);
+            const roomCode = String(
+              rawRoom || info?.roomCode || INITIAL_CAMPAIGN_STATE.codigoSala
+            ).toUpperCase();
+            const roomState = roomStates.get(roomCode);
+            if (roomState && roomState.mestreSessionId === sessionId) {
+              roomState.mestreSessionId = null;
+              roomState.mestreNome = null;
             }
             break;
           }
           case 'campaign:update': {
             if (msg.payload) {
-              serverCampaignState = msg.payload;
-              serverCampaignState.nomesCampanha = syncCampaignCharacterNames(
-                serverCampaignState.nomesCampanha || [],
-                serverCampaignState.fichas || []
+              const incoming = msg.payload as CampaignState;
+              const info = clientSessions.get(ws);
+              const roomCode = String(
+                msg.roomCode ||
+                  incoming.codigoSala ||
+                  info?.roomCode ||
+                  INITIAL_CAMPAIGN_STATE.codigoSala
+              ).toUpperCase();
+              if (info) {
+                info.roomCode = roomCode;
+              }
+              incoming.nomesCampanha = syncCampaignCharacterNames(
+                incoming.nomesCampanha || [],
+                incoming.fichas || []
               );
-              broadcast({ type: 'campaign:state', payload: serverCampaignState }, ws);
+              roomStates.set(roomCode, incoming);
+              broadcastToRoom(
+                roomCode,
+                { type: 'campaign:state', roomCode, payload: incoming },
+                ws
+              );
             }
             break;
           }
           case 'roll:push':
           case 'log:append': {
             const entry = msg.payload;
+            const info = clientSessions.get(ws);
+            const roomCode = String(
+              msg.roomCode || info?.roomCode || INITIAL_CAMPAIGN_STATE.codigoSala
+            ).toUpperCase();
+            const roomState = roomStates.get(roomCode);
             if (entry && entry.id) {
-              const exists = serverCampaignState.logsCombate.some((l) => l.id === entry.id);
-              if (!exists) {
-                serverCampaignState.logsCombate = [entry, ...serverCampaignState.logsCombate].slice(
-                  0,
-                  200
-                );
-                broadcast({ type: 'roll:pushed', payload: entry }, ws);
+              if (roomState) {
+                const exists = roomState.logsCombate.some((l) => l.id === entry.id);
+                if (!exists) {
+                  roomState.logsCombate = [entry, ...roomState.logsCombate].slice(0, 200);
+                }
               }
+              broadcastToRoom(roomCode, { type: 'roll:pushed', roomCode, payload: entry }, ws);
             }
             break;
           }
           case 'token:live_drag': {
             const pkt = msg.payload;
+            const info = clientSessions.get(ws);
+            const roomCode = String(
+              msg.roomCode || info?.roomCode || INITIAL_CAMPAIGN_STATE.codigoSala
+            ).toUpperCase();
             if (pkt && pkt.tokenId && typeof pkt.x === 'number' && typeof pkt.y === 'number') {
-              const info = clientSessions.get(ws);
               if (info) {
-                (info as { sessionId: string; userName: string; activeDrag?: { sceneId: string; tokenId: string } }).activeDrag = {
+                info.roomCode = roomCode;
+                info.activeDrag = {
+                  roomCode,
                   sceneId: pkt.sceneId,
                   tokenId: pkt.tokenId,
                 };
               }
-              broadcast({ type: 'token:live_drag', payload: pkt }, ws);
+              broadcastToRoom(roomCode, { type: 'token:live_drag', roomCode, payload: pkt }, ws);
             }
             break;
           }
           case 'token:live_clear': {
             const { sceneId, tokenId } = msg.payload || {};
+            const info = clientSessions.get(ws);
+            const roomCode = String(
+              msg.roomCode || info?.roomCode || INITIAL_CAMPAIGN_STATE.codigoSala
+            ).toUpperCase();
             if (tokenId) {
-              const info = clientSessions.get(ws) as
-                | { sessionId: string; userName: string; activeDrag?: { sceneId: string; tokenId: string } }
-                | undefined;
               if (info && info.activeDrag?.tokenId === tokenId) {
                 info.activeDrag = undefined;
               }
-              broadcast({ type: 'token:live_clear', payload: { sceneId, tokenId } }, ws);
+              broadcastToRoom(
+                roomCode,
+                { type: 'token:live_clear', roomCode, payload: { sceneId, tokenId } },
+                ws
+              );
             }
             break;
           }
           case 'token:move': {
             const { sceneId, tokenId, x, y, memoriaExplorada } = msg.payload || {};
-            const scene = serverCampaignState.cenas.find((c) => c.id === sceneId);
-            if (scene) {
-              const token = scene.tokens.find((t) => t.id === tokenId);
-              if (token && typeof x === 'number' && typeof y === 'number') {
-                token.x = x;
-                token.y = y;
-                if (Array.isArray(memoriaExplorada)) {
-                  token.memoriaExplorada = memoriaExplorada;
+            const info = clientSessions.get(ws);
+            const roomCode = String(
+              msg.roomCode || info?.roomCode || INITIAL_CAMPAIGN_STATE.codigoSala
+            ).toUpperCase();
+            const roomState = roomStates.get(roomCode);
+            if (roomState) {
+              const scene = roomState.cenas.find((c) => c.id === sceneId);
+              if (scene) {
+                const token = scene.tokens.find((t) => t.id === tokenId);
+                if (token && typeof x === 'number' && typeof y === 'number') {
+                  token.x = x;
+                  token.y = y;
+                  if (Array.isArray(memoriaExplorada)) {
+                    token.memoriaExplorada = memoriaExplorada;
+                  }
                 }
-                broadcast(
-                  {
-                    type: 'token:moved',
-                    payload: {
-                      sceneId,
-                      tokenId,
-                      x,
-                      y,
-                      memoriaExplorada: token.memoriaExplorada,
-                    },
-                  },
-                  ws
-                );
               }
+            }
+            if (tokenId && typeof x === 'number' && typeof y === 'number') {
+              broadcastToRoom(
+                roomCode,
+                {
+                  type: 'token:moved',
+                  roomCode,
+                  payload: {
+                    sceneId,
+                    tokenId,
+                    x,
+                    y,
+                    memoriaExplorada,
+                  },
+                },
+                ws
+              );
             }
             break;
           }
@@ -191,31 +269,33 @@ async function startServer() {
     });
 
     ws.on('close', () => {
-      const info = clientSessions.get(ws) as
-        | { sessionId: string; userName: string; activeDrag?: { sceneId: string; tokenId: string } }
-        | undefined;
+      const info = clientSessions.get(ws);
       clientSessions.delete(ws);
       if (info?.activeDrag) {
-        broadcast({
+        broadcastToRoom(info.activeDrag.roomCode, {
           type: 'token:live_clear',
+          roomCode: info.activeDrag.roomCode,
           payload: {
             sceneId: info.activeDrag.sceneId,
             tokenId: info.activeDrag.tokenId,
           },
         });
       }
-      if (info && serverCampaignState.mestreSessionId === info.sessionId) {
-        // Check if another socket with the same sessionId is still open
-        const stillConnected = Array.from(clientSessions.values()).some(
-          (s) => s.sessionId === info.sessionId
-        );
-        if (!stillConnected) {
-          serverCampaignState.mestreSessionId = null;
-          serverCampaignState.mestreNome = null;
-          broadcast({
-            type: 'gm:lock_update',
-            payload: { mestreSessionId: null, mestreNome: null },
-          });
+      if (info) {
+        const roomState = roomStates.get(info.roomCode);
+        if (roomState && roomState.mestreSessionId === info.sessionId) {
+          const stillConnected = Array.from(clientSessions.values()).some(
+            (s) => s.sessionId === info.sessionId && s.roomCode === info.roomCode
+          );
+          if (!stillConnected) {
+            roomState.mestreSessionId = null;
+            roomState.mestreNome = null;
+            broadcastToRoom(info.roomCode, {
+              type: 'gm:lock_update',
+              roomCode: info.roomCode,
+              payload: { mestreSessionId: null, mestreNome: null },
+            });
+          }
         }
       }
     });
