@@ -17,6 +17,7 @@ import type { WallPencilConfig } from '../utils/wallPencilEngine.ts';
 export type WallDrawSubMode = 'pencil' | 'line';
 
 interface WallPencilToolOverlayProps {
+  sidebarOpen?: boolean;
   subMode: WallDrawSubMode;
   onChangeSubMode: (mode: WallDrawSubMode) => void;
   config: WallPencilConfig;
@@ -32,6 +33,7 @@ interface WallPencilToolOverlayProps {
 }
 
 export const WallPencilToolOverlay: React.FC<WallPencilToolOverlayProps> = ({
+  sidebarOpen = true,
   subMode,
   onChangeSubMode,
   config,
@@ -45,28 +47,31 @@ export const WallPencilToolOverlay: React.FC<WallPencilToolOverlayProps> = ({
   onCancelStrokes,
   onUndoCommittedWalls,
 }) => {
-  const [showAdvanced, setShowAdvanced] = useState(true);
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
   return (
     <div
       data-testid="wall-pencil-tool-overlay"
+      onPointerDown={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
-      className="fixed top-3 left-[252px] right-[435px] mx-auto z-40 max-w-[540px] bg-[#161822]/95 border border-sky-500/60 rounded-2xl shadow-2xl px-3.5 py-2 text-xs text-zinc-100 backdrop-blur-md"
+      className={`fixed top-[68px] mx-auto z-40 max-w-[560px] bg-[#211E18]/96 border border-[#C4A657]/60 rounded-2xl shadow-2xl px-3.5 py-2.5 text-xs text-[#E8E1D2] backdrop-blur-md transition-all ${
+        sidebarOpen ? 'left-3 right-3 lg:left-[300px] lg:right-[478px]' : 'left-3 right-3 lg:left-[300px] lg:right-[76px]'
+      }`}
     >
-      {/* Top Row: Mode Switcher + Main Action Buttons (Concluir / Desfazer traço / Cancelar / Ctrl+Z) */}
+      {/* Top Row: Mode Switcher + Main Action Buttons */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 bg-[#0f1017] p-1 rounded-xl border border-zinc-800">
+        <div className="flex items-center gap-1.5 bg-[#100F0D] p-1 rounded-xl border border-[#373126]">
           <button
             type="button"
             data-testid="wall-submode-pencil-btn"
             onClick={() => onChangeSubMode('pencil')}
             className={`px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
               subMode === 'pencil'
-                ? 'bg-sky-500 text-zinc-950 shadow'
-                : 'text-zinc-400 hover:text-white'
+                ? 'bg-[#C4A657] text-[#100F0D] shadow'
+                : 'text-[#989080] hover:text-[#E8E1D2]'
             }`}
-            title="Modo Lápis: risque livremente uma ou mais paredes no mapa e clique em Concluir para organizar"
+            title="Modo Lápis: risque livremente com pré-visualização transparente e clique em Concluir"
           >
             <Pencil className="w-3.5 h-3.5" />
             <span>Lápis (Riscar e Concluir)</span>
@@ -78,10 +83,10 @@ export const WallPencilToolOverlay: React.FC<WallPencilToolOverlayProps> = ({
             onClick={() => onChangeSubMode('line')}
             className={`px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
               subMode === 'line'
-                ? 'bg-sky-500 text-zinc-950 shadow'
-                : 'text-zinc-400 hover:text-white'
+                ? 'bg-[#C4A657] text-[#100F0D] shadow'
+                : 'text-[#989080] hover:text-[#E8E1D2]'
             }`}
-            title="Modo Linha Reta imediata: clique e arraste para criar 1 parede reta na hora"
+            title="Modo Linha Reta livre: clique e arraste para criar 1 parede reta na hora"
           >
             <Minus className="w-3.5 h-3.5" />
             <span>Linha Reta</span>
@@ -99,8 +104,8 @@ export const WallPencilToolOverlay: React.FC<WallPencilToolOverlayProps> = ({
                 onClick={onConcludeStrokes}
                 className={`px-3 py-1.5 rounded-xl font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
                   previewSegmentCount > 0
-                    ? 'bg-emerald-500 hover:bg-emerald-400 text-zinc-950 shadow-lg'
-                    : 'bg-zinc-800 text-zinc-500 cursor-not-allowed'
+                    ? 'bg-[#547C55] hover:bg-[#547C55]/90 text-[#E8E1D2] shadow-lg'
+                    : 'bg-[#2C281F] text-[#989080]/60 cursor-not-allowed'
                 }`}
                 title="Converter os rabiscos organizados em paredes definitivas no mapa"
               >
@@ -117,8 +122,8 @@ export const WallPencilToolOverlay: React.FC<WallPencilToolOverlayProps> = ({
                 onClick={onUndoLastStroke}
                 className={`px-2.5 py-1.5 rounded-xl font-medium flex items-center gap-1 border transition-colors cursor-pointer ${
                   strokeCount > 0
-                    ? 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-200'
-                    : 'bg-zinc-900 border-zinc-800 text-zinc-600 cursor-not-allowed'
+                    ? 'bg-[#2C281F] hover:bg-[#373126] border-[#373126] text-[#E8E1D2]'
+                    : 'bg-[#100F0D] border-[#373126] text-[#989080]/50 cursor-not-allowed'
                 }`}
                 title="Desfazer o último traço riscado antes de concluir"
               >
@@ -133,8 +138,8 @@ export const WallPencilToolOverlay: React.FC<WallPencilToolOverlayProps> = ({
                 onClick={onCancelStrokes}
                 className={`px-2.5 py-1.5 rounded-xl font-medium flex items-center gap-1 border transition-colors cursor-pointer ${
                   strokeCount > 0
-                    ? 'bg-rose-950/70 hover:bg-rose-900 border-rose-500/50 text-rose-200'
-                    : 'bg-zinc-900 border-zinc-800 text-zinc-600 cursor-not-allowed'
+                    ? 'bg-[#843F3A]/35 hover:bg-[#843F3A] border-[#843F3A] text-[#E8E1D2]'
+                    : 'bg-[#100F0D] border-[#373126] text-[#989080]/50 cursor-not-allowed'
                 }`}
                 title="Cancelar e limpar todos os traços atuais sem criar paredes"
               >
@@ -149,7 +154,7 @@ export const WallPencilToolOverlay: React.FC<WallPencilToolOverlayProps> = ({
               type="button"
               data-testid="wall-pencil-undo-batch-btn"
               onClick={onUndoCommittedWalls}
-              className="px-2.5 py-1.5 rounded-xl font-medium flex items-center gap-1 bg-amber-950/60 hover:bg-amber-900/70 border border-amber-500/50 text-amber-200 transition-colors cursor-pointer"
+              className="px-2.5 py-1.5 rounded-xl font-medium flex items-center gap-1 bg-[#2C281F] hover:bg-[#373126] border border-[#C4A657]/55 text-[#E3CB80] transition-colors cursor-pointer"
               title="Desfazer a última conclusão de paredes (Ctrl+Z)"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -162,7 +167,7 @@ export const WallPencilToolOverlay: React.FC<WallPencilToolOverlayProps> = ({
               type="button"
               onClick={() => setShowAdvanced((p) => !p)}
               title="Mostrar/ocultar ajustes de organização do lápis"
-              className="p-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 cursor-pointer"
+              className="p-1.5 rounded-xl bg-[#2C281F] hover:bg-[#373126] text-[#989080] hover:text-[#E8E1D2] cursor-pointer"
             >
               {showAdvanced ? (
                 <ChevronUp className="w-3.5 h-3.5" />
@@ -175,28 +180,28 @@ export const WallPencilToolOverlay: React.FC<WallPencilToolOverlayProps> = ({
       </div>
 
       {/* Status Hint Line */}
-      {subMode === 'pencil' && (
-        <div className="mt-2 flex items-center justify-between text-[11px] text-zinc-400">
-          <span>
-            {strokeCount === 0
-              ? '✏️ Risque uma ou mais paredes no mapa — o preview organizado aparece em tempo real. Depois clique em Concluir.'
-              : `${strokeCount} traço(s) riscado(s) → ${previewSegmentCount} segmento(s) retos e conectados prontos para Concluir.`}
-          </span>
-        </div>
-      )}
+      <div className="mt-2 flex items-center justify-between text-[11px] text-[#989080]">
+        <span>
+          {subMode === 'pencil'
+            ? strokeCount === 0
+              ? 'Risque no mapa com pré-visualização transparente. Após concluir, arraste as bolinhas nas pontas livremente.'
+              : `${strokeCount} traço(s) → ${previewSegmentCount} segmento(s) em pré-visualização. Clique em Concluir para editar as pontas.`
+            : 'Arraste no mapa para criar paredes retas livres. Use as bolinhas nas pontas para ajustar sem agarrar no grid.'}
+        </span>
+      </div>
 
       {/* Collapsible Controls for the 5-Step Pipeline + Optional Magnetic Pencil */}
       {subMode === 'pencil' && showAdvanced && (
-        <div className="mt-2.5 pt-2.5 border-t border-zinc-800/90 space-y-2.5">
-          {/* Row 1: Sliders for Simplification, Angle Tolerance, Snap Radius, Min Length */}
+        <div className="mt-2.5 pt-2.5 border-t border-[#373126] space-y-2.5">
+          {/* Row 1: Sliders */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <label className="flex flex-col gap-1 bg-[#10121a] border border-zinc-800 rounded-xl p-2">
-              <div className="flex items-center justify-between text-[10px] text-zinc-400">
+            <label className="flex flex-col gap-1 bg-[#100F0D] border border-[#373126] rounded-xl p-2">
+              <div className="flex items-center justify-between text-[10px] text-[#989080]">
                 <span className="flex items-center gap-1">
-                  <SlidersHorizontal className="w-3 h-3 text-sky-400" />
+                  <SlidersHorizontal className="w-3 h-3 text-[#C4A657]" />
                   Simplificação
                 </span>
-                <span className="font-mono text-sky-300">
+                <span className="font-mono text-[#E3CB80]">
                   {config.simplifyToleranceSquares.toFixed(2)}q
                 </span>
               </div>
@@ -213,14 +218,14 @@ export const WallPencilToolOverlay: React.FC<WallPencilToolOverlayProps> = ({
                     simplifyToleranceSquares: Number(e.target.value),
                   })
                 }
-                className="w-full accent-sky-400 cursor-pointer"
+                className="w-full accent-[#C4A657] cursor-pointer"
               />
             </label>
 
-            <label className="flex flex-col gap-1 bg-[#10121a] border border-zinc-800 rounded-xl p-2">
-              <div className="flex items-center justify-between text-[10px] text-zinc-400">
+            <label className="flex flex-col gap-1 bg-[#100F0D] border border-[#373126] rounded-xl p-2">
+              <div className="flex items-center justify-between text-[10px] text-[#989080]">
                 <span>Ângulo Reto</span>
-                <span className="font-mono text-sky-300">
+                <span className="font-mono text-[#E3CB80]">
                   {config.angleSnapToleranceDeg}°
                 </span>
               </div>
@@ -237,14 +242,14 @@ export const WallPencilToolOverlay: React.FC<WallPencilToolOverlayProps> = ({
                     angleSnapToleranceDeg: Number(e.target.value),
                   })
                 }
-                className="w-full accent-sky-400 cursor-pointer"
+                className="w-full accent-[#C4A657] cursor-pointer"
               />
             </label>
 
-            <label className="flex flex-col gap-1 bg-[#10121a] border border-zinc-800 rounded-xl p-2">
-              <div className="flex items-center justify-between text-[10px] text-zinc-400">
+            <label className="flex flex-col gap-1 bg-[#100F0D] border border-[#373126] rounded-xl p-2">
+              <div className="flex items-center justify-between text-[10px] text-[#989080]">
                 <span>Raio de Encaixe</span>
-                <span className="font-mono text-sky-300">
+                <span className="font-mono text-[#E3CB80]">
                   {config.weldRadiusSquares.toFixed(2)}q
                 </span>
               </div>
@@ -261,14 +266,14 @@ export const WallPencilToolOverlay: React.FC<WallPencilToolOverlayProps> = ({
                     weldRadiusSquares: Number(e.target.value),
                   })
                 }
-                className="w-full accent-sky-400 cursor-pointer"
+                className="w-full accent-[#C4A657] cursor-pointer"
               />
             </label>
 
-            <label className="flex flex-col gap-1 bg-[#10121a] border border-zinc-800 rounded-xl p-2">
-              <div className="flex items-center justify-between text-[10px] text-zinc-400">
+            <label className="flex flex-col gap-1 bg-[#100F0D] border border-[#373126] rounded-xl p-2">
+              <div className="flex items-center justify-between text-[10px] text-[#989080]">
                 <span>Tam. Mínimo</span>
-                <span className="font-mono text-sky-300">
+                <span className="font-mono text-[#E3CB80]">
                   {config.minSegmentLengthSquares.toFixed(2)}q
                 </span>
               </div>
@@ -285,40 +290,40 @@ export const WallPencilToolOverlay: React.FC<WallPencilToolOverlayProps> = ({
                     minSegmentLengthSquares: Number(e.target.value),
                   })
                 }
-                className="w-full accent-sky-400 cursor-pointer"
+                className="w-full accent-[#C4A657] cursor-pointer"
               />
             </label>
           </div>
 
-          {/* Row 2: Toggles (Alinhar ao grid, Diagonais 45°, Linha reta, Lápis Magnético opcional) */}
+          {/* Row 2: Toggles */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#10121a] border border-zinc-800 text-[11px] text-zinc-200 cursor-pointer">
+              <label className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#100F0D] border border-[#373126] text-[11px] text-[#E8E1D2] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={config.snapToGrid}
                   onChange={(e) =>
                     onChangeConfig({ ...config, snapToGrid: e.target.checked })
                   }
-                  className="rounded border-zinc-600 text-sky-500"
+                  className="rounded border-[#373126] accent-[#C4A657]"
                 />
-                <Grid className="w-3 h-3 text-sky-400" />
+                <Grid className="w-3 h-3 text-[#C4A657]" />
                 <span>Alinhar ao grid</span>
               </label>
 
-              <label className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#10121a] border border-zinc-800 text-[11px] text-zinc-200 cursor-pointer">
+              <label className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#100F0D] border border-[#373126] text-[11px] text-[#E8E1D2] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={config.snap45Deg}
                   onChange={(e) =>
                     onChangeConfig({ ...config, snap45Deg: e.target.checked })
                   }
-                  className="rounded border-zinc-600 text-sky-500"
+                  className="rounded border-[#373126] accent-[#C4A657]"
                 />
                 <span>Diagonais 45°</span>
               </label>
 
-              <label className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#10121a] border border-zinc-800 text-[11px] text-zinc-200 cursor-pointer">
+              <label className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#100F0D] border border-[#373126] text-[11px] text-[#E8E1D2] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={config.forceStraightLine}
@@ -328,16 +333,16 @@ export const WallPencilToolOverlay: React.FC<WallPencilToolOverlayProps> = ({
                       forceStraightLine: e.target.checked,
                     })
                   }
-                  className="rounded border-zinc-600 text-sky-500"
+                  className="rounded border-[#373126] accent-[#C4A657]"
                 />
                 <span>Forçar linha reta (ou Shift)</span>
               </label>
             </div>
 
             {/* Optional Magnetic Pencil */}
-            <div className="flex items-center gap-2 bg-[#10121a] border border-zinc-800 rounded-lg px-2.5 py-1">
+            <div className="flex items-center gap-2 bg-[#100F0D] border border-[#373126] rounded-lg px-2.5 py-1">
               <label
-                className="flex items-center gap-1.5 text-[11px] text-zinc-200 cursor-pointer"
+                className="flex items-center gap-1.5 text-[11px] text-[#E8E1D2] cursor-pointer"
                 title={
                   hasBackgroundImage
                     ? 'Puxa levemente o traço para a borda escura/contraste da imagem do mapa apenas ao redor do cursor'
@@ -354,14 +359,14 @@ export const WallPencilToolOverlay: React.FC<WallPencilToolOverlayProps> = ({
                       magneticEnabled: e.target.checked,
                     })
                   }
-                  className="rounded border-zinc-600 text-violet-500"
+                  className="rounded border-[#373126] accent-[#C4A657]"
                 />
-                <Magnet className="w-3.5 h-3.5 text-violet-400" />
+                <Magnet className="w-3.5 h-3.5 text-[#C4A657]" />
                 <span>Lápis Magnético</span>
               </label>
 
               {config.magneticEnabled && (
-                <div className="flex items-center gap-1.5 pl-1 border-l border-zinc-800">
+                <div className="flex items-center gap-1.5 pl-1 border-l border-[#373126]">
                   <input
                     type="range"
                     aria-label="Raio do lápis magnético"
@@ -375,9 +380,9 @@ export const WallPencilToolOverlay: React.FC<WallPencilToolOverlayProps> = ({
                         magneticRadiusPx: Number(e.target.value),
                       })
                     }
-                    className="w-16 accent-violet-400 cursor-pointer"
+                    className="w-16 accent-[#C4A657] cursor-pointer"
                   />
-                  <span className="text-[10px] font-mono text-violet-300">
+                  <span className="text-[10px] font-mono text-[#E3CB80]">
                     {config.magneticRadiusPx}px
                   </span>
                 </div>

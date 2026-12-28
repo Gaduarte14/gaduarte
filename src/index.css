@@ -1,10 +1,60 @@
 @import "tailwindcss";
 
+:root {
+  --rp-bg: #100F0D;
+  --rp-surface: #211E18;
+  --rp-surface-2: #2C281F;
+  --rp-gold: #C4A657;
+  --rp-gold-light: #E3CB80;
+  --rp-text: #E8E1D2;
+  --rp-text-muted: #989080;
+  --rp-border: #373126;
+  --rp-success: #547C55;
+  --rp-danger: #843F3A;
+  --rp-ui-scale: 1;
+  --rp-text-scale: 1;
+}
+
+:root[data-high-contrast="true"] {
+  --rp-bg: #0B0A08;
+  --rp-surface: #1A1712;
+  --rp-surface-2: #26221A;
+  --rp-text: #F6F0E4;
+  --rp-text-muted: #C7BEA9;
+  --rp-border: #695B40;
+  --rp-gold: #D8B862;
+  --rp-gold-light: #F3DC92;
+}
+
+:root[data-ui-scale="90"] {
+  --rp-ui-scale: 0.93;
+}
+
+:root[data-ui-scale="100"] {
+  --rp-ui-scale: 1;
+}
+
+:root[data-ui-scale="110"] {
+  --rp-ui-scale: 1.07;
+}
+
+:root[data-text-size="compacto"] {
+  --rp-text-scale: 0.94;
+}
+
+:root[data-text-size="normal"] {
+  --rp-text-scale: 1;
+}
+
+:root[data-text-size="grande"] {
+  --rp-text-scale: 1.09;
+}
+
 @layer base {
   body {
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-    background-color: #191a21;
-    color: #f4f4f5;
+    background-color: var(--rp-bg);
+    color: var(--rp-text);
     overflow: hidden;
   }
 
@@ -14,3 +64,117 @@
   }
 }
 
+.font-display {
+  font-family: 'Cinzel', Georgia, serif;
+}
+
+/* External shell typography scaling without affecting tactical canvas coordinates */
+.rp-shell-scale {
+  font-size: calc(15px * var(--rp-ui-scale) * var(--rp-text-scale));
+}
+
+/* Keyboard focus accessibility */
+.rp-shell :focus-visible {
+  outline: 2px solid var(--rp-gold);
+  outline-offset: 2px;
+}
+
+:root[data-strong-focus="true"] .rp-shell :focus-visible,
+:root[data-strong-focus="true"] button:focus-visible,
+:root[data-strong-focus="true"] input:focus-visible,
+:root[data-strong-focus="true"] textarea:focus-visible,
+:root[data-strong-focus="true"] select:focus-visible {
+  outline: 3px solid var(--rp-gold-light) !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 4px rgba(196, 166, 87, 0.25) !important;
+}
+
+/* Economic performance mode: disable heavy backdrop filters and decorative animations */
+:root[data-perf="economico"] .rp-backdrop-blur {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+:root[data-perf="economico"] .rollportal-candle-glow,
+:root[data-perf="economico"] .rollportal-progress-sheen {
+  animation: none !important;
+}
+
+/* Reduced motion mode (explicit setting or OS preference) */
+:root[data-reduced-motion="true"] *,
+:root[data-reduced-motion="true"] *::before,
+:root[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* Custom medieval scrollbar inside external shell */
+.rp-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.rp-scroll::-webkit-scrollbar-track {
+  background: var(--rp-bg);
+}
+
+.rp-scroll::-webkit-scrollbar-thumb {
+  background: var(--rp-border);
+  border-radius: 4px;
+}
+
+.rp-scroll::-webkit-scrollbar-thumb:hover {
+  background: #534937;
+}
+
+@keyframes rollportalCandleBreathe {
+  0%, 100% {
+    opacity: 0.42;
+  }
+  50% {
+    opacity: 0.72;
+  }
+}
+
+@keyframes rollportalRingRotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes rollportalGoldSheen {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+.rollportal-candle-glow {
+  animation: rollportalCandleBreathe 7s ease-in-out infinite;
+  will-change: opacity;
+}
+
+.rollportal-loader-ring {
+  animation: rollportalRingRotate 1.2s linear infinite;
+  will-change: transform;
+  transform-origin: center;
+}
+
+.rollportal-progress-sheen {
+  animation: rollportalGoldSheen 2.1s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rollportal-candle-glow,
+  .rollportal-progress-sheen {
+    animation: none;
+  }
+}

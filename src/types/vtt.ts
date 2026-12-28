@@ -265,16 +265,29 @@ export interface MapDrawing {
   cor: string;
   espessura: number;
   texto?: string;
+  fonteFamilia?: string;
+  tamanhoFonte?: number;
+  negrito?: boolean;
+  italico?: boolean;
+  alinhamentoTexto?: 'left' | 'center' | 'right';
+  corBorda?: string;
+  larguraBorda?: number;
+  corFundo?: string;
+  mostrarFundo?: boolean;
+  opacidadeFundo?: number;
+  rotacao?: number;
   autor: string;
 }
 
 export interface FogPolygon {
   id: string;
+  forma?: 'rect' | 'polygon';
   x: number;
   y: number;
   largura: number;
   altura: number;
-  revelado: boolean; // true = manually revealed area, false = manually hidden area
+  pontos?: { x: number; y: number }[];
+  revelado: boolean; // true = manually revealed/cut area, false = manually fogged area
 }
 
 export interface MapWallSegment {

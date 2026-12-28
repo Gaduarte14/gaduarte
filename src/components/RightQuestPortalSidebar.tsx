@@ -95,7 +95,7 @@ function renderRollemDetailWithStrikethrough(detail: string): React.ReactNode {
     if (part.startsWith('~') && part.endsWith('~') && part.length > 2) {
       const inner = part.slice(1, -1);
       return (
-        <s key={idx} className="text-rose-400/80 line-through decoration-rose-400 px-0.5">
+        <s key={idx} className="text-[#843F3A] line-through decoration-[#843F3A] px-0.5">
           {inner}
         </s>
       );
@@ -273,21 +273,23 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
 
   return (
     <aside
-      className="fixed top-16 right-4 bottom-20 w-96 max-w-[92vw] z-30 bg-[#181922]/95 border border-zinc-700/80 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-zinc-100"
+      className="fixed top-3 right-3 bottom-[60px] w-[392px] max-w-[92vw] z-30 bg-[#211E18]/96 backdrop-blur-md border border-[#373126] rounded-2xl shadow-2xl flex flex-col overflow-hidden text-[#E8E1D2]"
       aria-label="Painel Lateral RollPortal"
     >
       {/* Top Segmented Navigation */}
-      <div className="flex items-center justify-between px-2 py-2 bg-[#20222e] border-b border-zinc-800">
+      <div className="flex items-center justify-between px-2 py-2 bg-[#2C281F] border-b border-[#373126] gap-1.5">
         <div
           className={`grid ${
             userRole === 'mestre' ? 'grid-cols-5' : 'grid-cols-4'
-          } gap-1 bg-[#14151c] p-1 rounded-xl border border-zinc-800 flex-1`}
+          } gap-1 bg-[#100F0D] p-1 rounded-xl border border-[#373126] flex-1 min-w-0`}
         >
           <button
             type="button"
             onClick={() => onChangeTab('chat')}
-            className={`py-1.5 px-1 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
-              activeTab === 'chat' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-white'
+            className={`py-1.5 px-1 rounded-lg text-[10.5px] font-semibold flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
+              activeTab === 'chat'
+                ? 'bg-[#C4A657] text-[#100F0D] font-bold'
+                : 'text-[#989080] hover:text-[#E8E1D2]'
             }`}
           >
             <Dices className="w-3 h-3 shrink-0" />
@@ -296,10 +298,10 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
           <button
             type="button"
             onClick={() => onChangeTab('iniciativa')}
-            className={`py-1.5 px-1 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
+            className={`py-1.5 px-1 rounded-lg text-[10.5px] font-semibold flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
               activeTab === 'iniciativa'
-                ? 'bg-violet-600 text-white'
-                : 'text-zinc-400 hover:text-white'
+                ? 'bg-[#C4A657] text-[#100F0D] font-bold'
+                : 'text-[#989080] hover:text-[#E8E1D2]'
             }`}
           >
             <Swords className="w-3 h-3 shrink-0" />
@@ -310,8 +312,10 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
               type="button"
               data-testid="sidebar-tab-musica"
               onClick={() => onChangeTab('musica')}
-              className={`py-1.5 px-1 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
-                activeTab === 'musica' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-white'
+              className={`py-1.5 px-1 rounded-lg text-[10.5px] font-semibold flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
+                activeTab === 'musica'
+                  ? 'bg-[#C4A657] text-[#100F0D] font-bold'
+                  : 'text-[#989080] hover:text-[#E8E1D2]'
               }`}
             >
               <Music className="w-3 h-3 shrink-0" />
@@ -321,8 +325,10 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
           <button
             type="button"
             onClick={() => onChangeTab('fichas')}
-            className={`py-1.5 px-1 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
-              activeTab === 'fichas' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-white'
+            className={`py-1.5 px-1 rounded-lg text-[10.5px] font-semibold flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
+              activeTab === 'fichas'
+                ? 'bg-[#C4A657] text-[#100F0D] font-bold'
+                : 'text-[#989080] hover:text-[#E8E1D2]'
             }`}
           >
             <FileText className="w-3 h-3 shrink-0" />
@@ -332,8 +338,10 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
             type="button"
             data-testid="sidebar-tab-notas"
             onClick={() => onChangeTab('notas')}
-            className={`py-1.5 px-1 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
-              activeTab === 'notas' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-white'
+            className={`py-1.5 px-1 rounded-lg text-[10.5px] font-semibold flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
+              activeTab === 'notas'
+                ? 'bg-[#C4A657] text-[#100F0D] font-bold'
+                : 'text-[#989080] hover:text-[#E8E1D2]'
             }`}
             title="Minhas Notas & Pastas Particulares (Visível apenas para você)"
           >
@@ -345,7 +353,8 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
         <button
           type="button"
           onClick={onCloseSidebar}
-          className="ml-1.5 px-2 py-1 text-xs text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 cursor-pointer"
+          aria-label="Alternar painel lateral RollPortal"
+          className="px-2 py-1.5 text-xs text-[#989080] hover:text-[#E3CB80] rounded-lg hover:bg-[#211E18] border border-transparent hover:border-[#373126] cursor-pointer shrink-0 transition-colors"
           title="Recolher Painel Lateral"
         >
           ✕
@@ -354,15 +363,15 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
 
       {/* Active Character Quick Bar */}
       {activeSheet && (
-        <div className="px-3 py-2 bg-[#1c1d28] border-b border-zinc-800/80 flex items-center justify-between gap-2">
+        <div className="px-3 py-2 bg-[#211E18] border-b border-[#373126] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[11px] text-zinc-400">Rolando como:</span>
+            <span className="text-[11px] text-[#989080] shrink-0">Rolando como:</span>
             {userRole === 'mestre' ? (
               <select
                 aria-label="Selecionar Personagem Ativo para Rolagem"
                 value={activeSheet.id}
                 onChange={(e) => onSelectActiveSheet(e.target.value)}
-                className="bg-[#12131a] border border-zinc-700 rounded-lg px-2 py-1 text-xs font-semibold text-white focus:outline-none focus:border-violet-500 truncate"
+                className="bg-[#100F0D] border border-[#373126] rounded-lg px-2 py-1 text-xs font-semibold text-[#E8E1D2] focus:outline-none focus:border-[#C4A657] truncate max-w-[140px]"
               >
                 {sheets.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -373,7 +382,7 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
             ) : (
               <span
                 data-testid="sidebar-locked-character-name"
-                className="bg-[#12131a] border border-emerald-500/40 rounded-lg px-2.5 py-1 text-xs font-semibold text-emerald-300 truncate"
+                className="bg-[#100F0D] border border-[#547C55]/60 rounded-lg px-2.5 py-1 text-xs font-semibold text-[#E8E1D2] truncate"
                 title="Personagem selecionado em Fichas de Personagens Salvas"
               >
                 {activeSheet.nomePersonagem}
@@ -384,7 +393,7 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
           <button
             type="button"
             onClick={() => onOpenFullSheet(activeSheet.id)}
-            className="px-2.5 py-1 rounded-lg bg-violet-600/20 hover:bg-violet-600 text-violet-300 hover:text-white border border-violet-500/40 text-xs font-semibold transition-colors shrink-0 cursor-pointer"
+            className="px-2.5 py-1 rounded-lg bg-[#C4A657]/20 hover:bg-[#C4A657] text-[#E3CB80] hover:text-[#100F0D] border border-[#C4A657]/50 text-xs font-bold transition-colors shrink-0 cursor-pointer"
           >
             Abrir Ficha 5e
           </button>
@@ -397,13 +406,15 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
       {activeTab === 'chat' && (
         <div className="flex-1 flex flex-col overflow-hidden">
           {/* Log Filter Bar */}
-          <div className="px-3 py-1.5 bg-[#15161e] border-b border-zinc-800/80 flex items-center justify-between text-[11px]">
+          <div className="px-3 py-1.5 bg-[#100F0D]/70 border-b border-[#373126] flex items-center justify-between text-[11px]">
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => setFilterLogType('todos')}
-                className={`px-2 py-0.5 rounded font-medium cursor-pointer ${
-                  filterLogType === 'todos' ? 'bg-zinc-700 text-white' : 'text-zinc-400'
+                className={`px-2 py-0.5 rounded font-medium cursor-pointer transition-colors ${
+                  filterLogType === 'todos'
+                    ? 'bg-[#2C281F] text-[#E3CB80] border border-[#373126]'
+                    : 'text-[#989080] hover:text-[#E8E1D2]'
                 }`}
               >
                 Todos ({visibleLogs.length})
@@ -411,8 +422,10 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
               <button
                 type="button"
                 onClick={() => setFilterLogType('combate')}
-                className={`px-2 py-0.5 rounded font-medium cursor-pointer ${
-                  filterLogType === 'combate' ? 'bg-zinc-700 text-white' : 'text-zinc-400'
+                className={`px-2 py-0.5 rounded font-medium cursor-pointer transition-colors ${
+                  filterLogType === 'combate'
+                    ? 'bg-[#2C281F] text-[#E3CB80] border border-[#373126]'
+                    : 'text-[#989080] hover:text-[#E8E1D2]'
                 }`}
               >
                 Combate
@@ -421,17 +434,17 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                 <button
                   type="button"
                   onClick={() => setFilterLogType('privado')}
-                  className={`px-2 py-0.5 rounded font-medium flex items-center gap-1 cursor-pointer ${
+                  className={`px-2 py-0.5 rounded font-medium flex items-center gap-1 cursor-pointer transition-colors ${
                     filterLogType === 'privado'
-                      ? 'bg-amber-500/30 text-amber-200'
-                      : 'text-amber-400/80'
+                      ? 'bg-[#C4A657]/25 text-[#E3CB80] border border-[#C4A657]/50'
+                      : 'text-[#C4A657]/80 hover:text-[#E3CB80]'
                   }`}
                 >
                   <EyeOff className="w-3 h-3" /> Ocultos (GM)
                 </button>
               )}
             </div>
-            <span className="text-zinc-500 font-mono text-[10px]">Rollem + Dano</span>
+            <span className="text-[#989080] font-mono text-[10px]">Rollem + Dano</span>
           </div>
 
           {/* Scrollable Rollem Log List (Last 40 Rolls) */}
@@ -442,7 +455,7 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
           >
             {visibleLogs.map((entry) => {
               const displayName = entry.name || entry.personagemNome || entry.autorNome;
-              const displayColor = entry.color || entry.autorCor || '#8b5cf6';
+              const displayColor = entry.color || entry.autorCor || '#C4A657';
               const timeStr = new Date(entry.ts || entry.timestamp).toLocaleTimeString([], {
                 hour: '2-digit',
                 minute: '2-digit',
@@ -481,8 +494,8 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                   key={entry.id}
                   className={`rounded-xl p-3 border transition-all ${
                     entry.privadoMestre
-                      ? 'bg-amber-950/25 border-amber-500/40'
-                      : 'bg-[#20222e] border-zinc-800'
+                      ? 'bg-[#C4A657]/12 border-[#C4A657]/50'
+                      : 'bg-[#2C281F] border-[#373126]'
                   }`}
                 >
                   {/* Header: Player colored dot + Name + Time + Private GM badge */}
@@ -492,15 +505,15 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                         className="w-2.5 h-2.5 rounded-full shrink-0"
                         style={{ backgroundColor: displayColor }}
                       />
-                      <span className="font-bold text-white truncate">{displayName}</span>
+                      <span className="font-bold text-[#E8E1D2] truncate">{displayName}</span>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       {entry.privadoMestre && (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-semibold">
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#C4A657]/20 text-[#E3CB80] text-[10px] font-semibold">
                           <EyeOff className="w-2.5 h-2.5" /> GM Privado
                         </span>
                       )}
-                      <span className="text-[10px] text-zinc-500 font-mono">{timeStr}</span>
+                      <span className="text-[10px] text-[#989080] font-mono">{timeStr}</span>
                     </div>
                   </div>
 
@@ -509,10 +522,10 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                     {rollGroups.map((group, gIdx) => (
                       <div
                         key={gIdx}
-                        className="bg-[#14151c]/90 rounded-lg p-2.5 border border-zinc-800/80"
+                        className="bg-[#100F0D]/90 rounded-lg p-2.5 border border-[#373126]"
                       >
                         {group.label && (
-                          <div className="text-xs font-bold text-violet-300 mb-1">
+                          <div className="text-xs font-bold text-[#E3CB80] mb-1">
                             {group.label}
                           </div>
                         )}
@@ -524,11 +537,11 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                               className="flex items-baseline justify-between gap-2 font-mono"
                             >
                               <div className="flex items-baseline gap-2 min-w-0 flex-wrap">
-                                <span className="text-lg font-extrabold text-white tabular-nums">
+                                <span className="text-lg font-extrabold text-[#E8E1D2] tabular-nums">
                                   {res.t}
                                 </span>
-                                <span className="text-xs text-zinc-400 break-all">
-                                  <span className="font-sans text-zinc-500 mr-1" aria-hidden="true">
+                                <span className="text-xs text-[#989080] break-all">
+                                  <span className="font-sans text-[#989080]/70 mr-1" aria-hidden="true">
                                     ←
                                   </span>
                                   {renderRollemDetailWithStrikethrough(res.d)}
@@ -538,7 +551,7 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                           ))}
                         </div>
 
-                        <div className="mt-1 text-[10px] font-mono text-zinc-500">
+                        <div className="mt-1 text-[10px] font-mono text-[#989080]">
                           {group.formula}
                         </div>
                       </div>
@@ -547,18 +560,18 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
 
                   {/* Extra Details or Damage Breakdown */}
                   {entry.detalhesTexto && (
-                    <div className="mt-1.5 text-[11px] font-mono text-emerald-300/90 bg-[#14151c] px-2.5 py-1.5 rounded-lg border border-zinc-800">
+                    <div className="mt-1.5 text-[11px] font-mono text-[#E8E1D2] bg-[#547C55]/20 px-2.5 py-1.5 rounded-lg border border-[#547C55]/50">
                       {entry.detalhesTexto}
                     </div>
                   )}
 
                   {entry.danoExtra && (
-                    <div className="mt-2 pt-2 border-t border-zinc-800/80 flex items-center justify-between text-xs bg-rose-950/30 px-2.5 py-1.5 rounded-lg border border-rose-500/20 font-mono">
-                      <span className="text-rose-200">
+                    <div className="mt-2 flex items-center justify-between text-xs bg-[#843F3A]/25 px-2.5 py-1.5 rounded-lg border border-[#843F3A]/60 font-mono">
+                      <span className="text-[#E8E1D2]">
                         Dano ({entry.danoExtra.tipo}): {entry.danoExtra.formula}{' '}
                         {entry.danoExtra.detalhe || `[${entry.danoExtra.dados.join(', ')}]`}
                       </span>
-                      <span className="font-bold text-rose-300 text-sm">
+                      <span className="font-bold text-[#E3CB80] text-sm">
                         {entry.danoExtra.total}
                       </span>
                     </div>
@@ -569,7 +582,7 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
           </div>
 
           {/* Rollem Controls Dock + Dano/Cura/VDT Automatic Sheet Applier */}
-          <div className="p-2.5 bg-[#20222e] border-t border-zinc-800 space-y-2">
+          <div className="p-2.5 bg-[#2C281F] border-t border-[#373126] space-y-2">
             {/* Row 1: Quick Dice (Roll Immediately) */}
             <div className="grid grid-cols-7 gap-1">
               {QUICK_DICE.map((die) => (
@@ -584,7 +597,7 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                         ? ' (com Desvantagem)'
                         : ''
                   }`}
-                  className="py-1 rounded-lg bg-[#14151c] hover:bg-violet-600 text-zinc-200 hover:text-white text-[11px] font-mono font-bold border border-zinc-800 transition-colors cursor-pointer"
+                  className="py-1 rounded-lg bg-[#100F0D] hover:bg-[#C4A657] text-[#E8E1D2] hover:text-[#100F0D] text-[11px] font-mono font-bold border border-[#373126] transition-colors cursor-pointer"
                 >
                   {die}
                 </button>
@@ -599,8 +612,8 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                 onClick={() => handleToggleMode('adv')}
                 className={`py-1 px-2 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
                   diceMode === 'adv'
-                    ? 'bg-emerald-600 text-white border-emerald-400 shadow-lg shadow-emerald-950/50'
-                    : 'bg-[#14151c] text-emerald-400 border-zinc-800 hover:border-emerald-500/50'
+                    ? 'bg-[#547C55] text-[#E8E1D2] border-[#547C55] shadow-md'
+                    : 'bg-[#100F0D] text-[#547C55] border-[#373126] hover:border-[#547C55]'
                 }`}
               >
                 Vantagem
@@ -612,8 +625,8 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                 onClick={() => handleToggleMode('dis')}
                 className={`py-1 px-2 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
                   diceMode === 'dis'
-                    ? 'bg-rose-600 text-white border-rose-400 shadow-lg shadow-rose-950/50'
-                    : 'bg-[#14151c] text-rose-400 border-zinc-800 hover:border-rose-500/50'
+                    ? 'bg-[#843F3A] text-[#E8E1D2] border-[#843F3A] shadow-md'
+                    : 'bg-[#100F0D] text-[#843F3A] border-[#373126] hover:border-[#843F3A]'
                 }`}
               >
                 Desvantagem
@@ -625,8 +638,8 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                 onClick={() => setRollPrivateGM((prev) => !prev)}
                 className={`py-1 px-2 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 border transition-colors cursor-pointer ${
                   rollPrivateGM
-                    ? 'bg-amber-500/20 border-amber-500 text-amber-300'
-                    : 'bg-[#14151c] border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-[#C4A657]/25 border-[#C4A657] text-[#E3CB80]'
+                    : 'bg-[#100F0D] border-[#373126] text-[#989080] hover:text-[#E8E1D2]'
                 }`}
                 title="Rolagem Oculta (Apenas o Mestre vê)"
               >
@@ -646,11 +659,11 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                   setDiceInput(e.target.value);
                   if (rollError) setRollError('');
                 }}
-                className="flex-1 bg-[#14151c] border border-zinc-700 focus:border-violet-500 rounded-xl px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none"
+                className="flex-1 bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-xl px-2.5 py-1.5 text-xs font-mono text-[#E8E1D2] placeholder-[#989080]/70 focus:outline-none"
               />
               <button
                 type="submit"
-                className="px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                className="px-3 py-1.5 rounded-xl bg-[#C4A657] hover:bg-[#E3CB80] text-[#100F0D] text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer shrink-0"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>Rolar</span>
@@ -660,9 +673,9 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
             {rollError && (
               <div
                 role="alert"
-                className="flex items-center gap-1.5 text-xs text-rose-400 font-medium px-1"
+                className="flex items-center gap-1.5 text-xs text-[#E8E1D2] bg-[#843F3A]/30 border border-[#843F3A] rounded-lg px-2 py-1 font-medium"
               >
-                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <AlertCircle className="w-3.5 h-3.5 text-[#843F3A] shrink-0" />
                 <span>{rollError}</span>
               </div>
             )}
@@ -670,13 +683,13 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
             {/* Row 4: Sistema de Dano, Cura (cu), Vida Temporária (vdt) e Resistência (R) direto nas Fichas */}
             <form
               onSubmit={handleDamageSubmit}
-              className="pt-1.5 border-t border-zinc-800/90 space-y-1"
+              className="pt-1.5 border-t border-[#373126] space-y-1"
             >
-              <div className="flex items-center justify-between text-[10px] text-zinc-400 px-0.5">
-                <span className="font-semibold text-rose-300 flex items-center gap-1">
-                  <Heart className="w-3 h-3 text-rose-400" /> Dano / Cura (cu) / VDT / Resistência (R)
+              <div className="flex items-center justify-between text-[10px] text-[#989080] px-0.5">
+                <span className="font-semibold text-[#E8E1D2] flex items-center gap-1">
+                  <Heart className="w-3 h-3 text-[#843F3A]" /> Dano / Cura (cu) / VDT / R
                 </span>
-                <span className="font-mono text-zinc-500">Ex: 1d10+5 elara R</span>
+                <span className="font-mono text-[#989080]">Ex: 1d10+5 elara R</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <input
@@ -688,11 +701,11 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                     setDamageInput(e.target.value);
                     if (damageError) setDamageError('');
                   }}
-                  className="flex-1 bg-[#14151c] border border-zinc-700 focus:border-rose-500 rounded-xl px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none"
+                  className="flex-1 bg-[#100F0D] border border-[#373126] focus:border-[#843F3A] rounded-xl px-2.5 py-1.5 text-xs font-mono text-[#E8E1D2] placeholder-[#989080]/70 focus:outline-none"
                 />
                 <button
                   type="submit"
-                  className="px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
+                  className="px-2.5 py-1.5 rounded-xl bg-[#843F3A] hover:bg-[#843F3A]/85 text-[#E8E1D2] text-xs font-bold transition-colors cursor-pointer shrink-0"
                 >
                   Aplicar
                 </button>
@@ -700,9 +713,9 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
               {damageError && (
                 <div
                   role="alert"
-                  className="flex items-center gap-1.5 text-xs text-rose-400 font-medium px-1"
+                  className="flex items-center gap-1.5 text-xs text-[#E8E1D2] bg-[#843F3A]/30 border border-[#843F3A] rounded-lg px-2 py-1 font-medium"
                 >
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <AlertCircle className="w-3.5 h-3.5 text-[#843F3A] shrink-0" />
                   <span>{damageError}</span>
                 </div>
               )}
@@ -717,18 +730,18 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
       {activeTab === 'iniciativa' && (
         <div className="flex-1 flex flex-col overflow-hidden p-3 space-y-3">
           {/* 1-Click Auto-Add & Roll All Table Tokens Button */}
-          <div className="bg-[#20222e] border border-zinc-800 rounded-xl p-3 space-y-2.5">
+          <div className="bg-[#2C281F] border border-[#373126] rounded-xl p-3 space-y-2.5">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+                <h3 className="text-xs font-bold text-[#E8E1D2] uppercase tracking-wider">
                   Ordem de Combate ({iniciativa.participantes.length})
                 </h3>
-                <p className="text-[11px] text-zinc-400">
+                <p className="text-[11px] text-[#989080]">
                   Rodada {iniciativa.rodada} · Foca câmera em todos + 💡 no turno
                 </p>
               </div>
               {iniciativa.ativo && (
-                <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                <span className="px-2 py-0.5 rounded-full bg-[#547C55]/25 text-[#E8E1D2] border border-[#547C55] text-[10px] font-bold">
                   Em Combate
                 </span>
               )}
@@ -737,7 +750,7 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
             <button
               type="button"
               onClick={onRollTableInitiativeAllTokens}
-              className="w-full py-2.5 px-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-lg transition-colors cursor-pointer"
+              className="w-full py-2.5 px-3 rounded-xl bg-[#C4A657] hover:bg-[#E3CB80] text-[#100F0D] font-bold text-xs flex items-center justify-center gap-2 shadow-lg transition-colors cursor-pointer"
             >
               <Sparkles className="w-4 h-4" />
               Adicionar Tokens da Mesa e Rolar {'{iniciativa}'}
@@ -748,14 +761,14 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                 type="button"
                 onClick={onNextTurn}
                 disabled={iniciativa.participantes.length === 0}
-                className="flex-1 py-1.5 px-3 rounded-lg bg-[#282b3a] hover:bg-violet-600 disabled:opacity-40 text-xs font-semibold text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                className="flex-1 py-1.5 px-3 rounded-lg bg-[#211E18] hover:bg-[#C4A657] disabled:opacity-40 text-xs font-semibold text-[#E8E1D2] hover:text-[#100F0D] border border-[#373126] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
                 <SkipForward className="w-3.5 h-3.5" /> Próximo Turno (Focar 💡)
               </button>
               <button
                 type="button"
                 onClick={onResetInitiative}
-                className="py-1.5 px-2.5 rounded-lg bg-zinc-800 hover:bg-rose-950/60 text-zinc-400 hover:text-rose-300 text-xs transition-colors cursor-pointer"
+                className="py-1.5 px-2.5 rounded-lg bg-[#211E18] hover:bg-[#843F3A] text-[#989080] hover:text-[#E8E1D2] border border-[#373126] text-xs transition-colors cursor-pointer"
                 title="Limpar Iniciativa"
               >
                 Limpar
@@ -766,7 +779,7 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
           {/* Sorted Participants List */}
           <div className="flex-1 overflow-y-auto space-y-2 pr-1">
             {iniciativa.participantes.length === 0 ? (
-              <div className="text-center py-8 px-4 bg-[#14151c] rounded-xl border border-zinc-800/80 text-xs text-zinc-400">
+              <div className="text-center py-8 px-4 bg-[#100F0D] rounded-xl border border-[#373126] text-xs text-[#989080]">
                 Clique no botão acima para puxar todos os tokens de personagens e monstros da mesa
                 ({tokensOnMap.filter((t) => t.categoria === 'character').length} tokens no mapa) e
                 rolar automaticamente `1d20 + {'{iniciativa}'}` nas fichas!
@@ -782,8 +795,8 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                     onClick={() => onFocusTokenOnMap(part.tokenId, part.fichaId)}
                     className={`flex items-center justify-between gap-2.5 p-2.5 rounded-xl border transition-all cursor-pointer ${
                       isCurrentTurn
-                        ? 'bg-amber-950/30 border-amber-400 ring-1 ring-amber-400/50'
-                        : 'bg-[#20222e] border-zinc-800 hover:border-zinc-700'
+                        ? 'bg-[#C4A657]/15 border-[#E3CB80] ring-1 ring-[#C4A657]/50'
+                        : 'bg-[#2C281F] border-[#373126] hover:border-[#C4A657]/50'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -791,7 +804,7 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                         <img
                           src={part.avatarUrl}
                           alt={part.nome}
-                          className="w-10 h-10 rounded-full object-cover bg-zinc-900 border-2"
+                          className="w-10 h-10 rounded-full object-cover bg-[#100F0D] border-2"
                           style={{ borderColor: part.cor }}
                         />
                         {isCurrentTurn && (
@@ -805,22 +818,22 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-bold text-white truncate">{part.nome}</span>
+                          <span className="text-xs font-bold text-[#E8E1D2] truncate">{part.nome}</span>
                           {isCurrentTurn && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/25 text-amber-200 border border-amber-400/50 font-bold">
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#C4A657] text-[#100F0D] font-bold">
                               💡 Vez Atual
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-2 text-[11px] text-zinc-400 font-mono mt-0.5">
-                          <span className="flex items-center gap-0.5 text-emerald-400">
+                        <div className="flex items-center gap-2 text-[11px] text-[#989080] font-mono mt-0.5">
+                          <span className="flex items-center gap-0.5 text-[#547C55] font-semibold">
                             <Heart className="w-3 h-3" /> {part.pvAtual}/{part.pvMaximo}
                           </span>
-                          <span className="flex items-center gap-0.5 text-sky-400">
+                          <span className="flex items-center gap-0.5 text-[#E3CB80]">
                             <Shield className="w-3 h-3" /> CA {part.ca}
                           </span>
                           {part.dadoRolado > 0 && (
-                            <span className="text-zinc-500">
+                            <span className="text-[#989080]">
                               (d20:{part.dadoRolado}
                               {formatModifier(part.modificadorIniciativa)})
                             </span>
@@ -837,7 +850,7 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                       <button
                         type="button"
                         onClick={() => onFocusTokenOnMap(part.tokenId, part.fichaId)}
-                        className="p-1.5 rounded-lg bg-[#14151c] hover:bg-zinc-700 text-zinc-400 hover:text-white cursor-pointer"
+                        className="p-1.5 rounded-lg bg-[#100F0D] hover:bg-[#373126] text-[#989080] hover:text-[#E3CB80] border border-[#373126] cursor-pointer"
                         title={`Focar câmera no token de ${part.nome}`}
                         aria-label={`Focar em ${part.nome}`}
                       >
@@ -851,9 +864,9 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                           onChange={(e) =>
                             onUpdateParticipantInitiative(part.id, Number(e.target.value) || 0)
                           }
-                          className="w-12 py-1 text-center rounded-lg bg-[#14151c] border border-zinc-700 font-mono font-bold text-sm text-amber-300 focus:outline-none focus:border-violet-500"
+                          className="w-12 py-1 text-center rounded-lg bg-[#100F0D] border border-[#373126] font-mono font-bold text-sm text-[#E3CB80] focus:outline-none focus:border-[#C4A657]"
                         />
-                        <span className="text-[9px] text-zinc-500 uppercase font-mono mt-0.5">
+                        <span className="text-[9px] text-[#989080] uppercase font-mono mt-0.5">
                           Iniciativa
                         </span>
                       </div>
@@ -871,23 +884,23 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
       {/* ===================================================================== */}
       {activeTab === 'musica' && userRole === 'mestre' && (
         <div className="flex-1 flex flex-col overflow-hidden p-3 space-y-3">
-          <div className="bg-[#20222e] border border-zinc-800 rounded-xl p-2.5 flex items-center justify-between gap-2">
+          <div className="bg-[#2C281F] border border-[#373126] rounded-xl p-2.5 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Radio
                 className={`w-4 h-4 ${
                   currentlyPlayingTracks.length > 0
-                    ? 'text-emerald-400 animate-pulse'
-                    : 'text-zinc-500'
+                    ? 'text-[#547C55] animate-pulse'
+                    : 'text-[#989080]'
                 }`}
               />
               <div>
-                <div className="text-xs font-bold text-white">Motor de Áudio em Segundo Plano</div>
-                <div className="text-[10px] text-zinc-400">
+                <div className="text-xs font-bold text-[#E8E1D2]">Motor de Áudio em Segundo Plano</div>
+                <div className="text-[10px] text-[#989080]">
                   Áudio oculto (sem vídeo). Continua tocando se fechar a aba ou painel.
                 </div>
               </div>
             </div>
-            <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-mono text-[10px] shrink-0">
+            <span className="px-2 py-0.5 rounded bg-[#547C55]/25 text-[#E8E1D2] border border-[#547C55]/50 font-mono text-[10px] shrink-0">
               {currentlyPlayingTracks.length} ativa(s)
             </span>
           </div>
@@ -897,10 +910,10 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
               <button
                 type="button"
                 onClick={() => setSelectedMusicFolderId(null)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer ${
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer ${
                   selectedMusicFolderId === null
-                    ? 'bg-violet-600 text-white'
-                    : 'bg-[#20222e] text-zinc-300 hover:text-white'
+                    ? 'bg-[#C4A657] text-[#100F0D]'
+                    : 'bg-[#2C281F] text-[#989080] hover:text-[#E8E1D2] border border-[#373126]'
                 }`}
               >
                 Todas ({musicTracks.length})
@@ -910,13 +923,13 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                   key={folder.id}
                   type="button"
                   onClick={() => setSelectedMusicFolderId(folder.id)}
-                  className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer ${
+                  className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer ${
                     selectedMusicFolderId === folder.id
-                      ? 'bg-violet-600 text-white'
-                      : 'bg-[#20222e] text-zinc-300 hover:text-white'
+                      ? 'bg-[#C4A657] text-[#100F0D]'
+                      : 'bg-[#2C281F] text-[#989080] hover:text-[#E8E1D2] border border-[#373126]'
                   }`}
                 >
-                  <Folder className="w-3 h-3 text-amber-400" />
+                  <Folder className={`w-3 h-3 ${selectedMusicFolderId === folder.id ? 'text-[#100F0D]' : 'text-[#C4A657]'}`} />
                   {folder.nome}
                 </button>
               ))}
@@ -936,11 +949,11 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                 placeholder="Criar nova pasta de música..."
                 value={newMusicFolderName}
                 onChange={(e) => setNewMusicFolderName(e.target.value)}
-                className="flex-1 bg-[#14151c] border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-violet-500"
+                className="flex-1 bg-[#100F0D] border border-[#373126] rounded-lg px-2.5 py-1.5 text-xs text-[#E8E1D2] placeholder-[#989080]/70 focus:outline-none focus:border-[#C4A657]"
               />
               <button
                 type="submit"
-                className="px-2.5 py-1.5 rounded-lg bg-[#252733] hover:bg-violet-600 text-xs font-medium text-zinc-200 hover:text-white flex items-center gap-1 cursor-pointer"
+                className="px-2.5 py-1.5 rounded-lg bg-[#2C281F] hover:bg-[#C4A657] text-xs font-semibold text-[#E8E1D2] hover:text-[#100F0D] border border-[#373126] flex items-center gap-1 cursor-pointer transition-colors"
               >
                 <FolderPlus className="w-3.5 h-3.5" /> Nova Pasta
               </button>
@@ -949,9 +962,9 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
 
           <form
             onSubmit={handleAddTrackSubmit}
-            className="bg-[#20222e] border border-zinc-800 rounded-xl p-2.5 space-y-2"
+            className="bg-[#2C281F] border border-[#373126] rounded-xl p-2.5 space-y-2"
           >
-            <div className="text-[11px] font-bold text-zinc-300">
+            <div className="text-[11px] font-bold text-[#E8E1D2]">
               Adicionar Link do YouTube na Pasta
             </div>
             <input
@@ -959,7 +972,7 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
               placeholder="Título da faixa (ex: Chuva na Floresta / Boss Theme)"
               value={newTrackTitle}
               onChange={(e) => setNewTrackTitle(e.target.value)}
-              className="w-full bg-[#14151c] border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none"
+              className="w-full bg-[#100F0D] border border-[#373126] rounded-lg px-2.5 py-1.5 text-xs text-[#E8E1D2] placeholder-[#989080]/70 focus:outline-none focus:border-[#C4A657]"
             />
             <div className="flex items-center gap-1.5">
               <input
@@ -967,24 +980,24 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                 placeholder="Cole o link do YouTube (watch?v=... ou youtu.be/...)"
                 value={newTrackUrl}
                 onChange={(e) => setNewTrackUrl(e.target.value)}
-                className="flex-1 bg-[#14151c] border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none"
+                className="flex-1 bg-[#100F0D] border border-[#373126] rounded-lg px-2.5 py-1.5 text-xs font-mono text-[#E8E1D2] placeholder-[#989080]/70 focus:outline-none focus:border-[#C4A657]"
               />
               <select
                 value={newTrackType}
                 onChange={(e) =>
                   setNewTrackType(e.target.value as 'musica' | 'ambiente' | 'efeito')
                 }
-                className="bg-[#14151c] border border-zinc-700 rounded-lg px-2 py-1.5 text-xs text-zinc-200"
+                className="bg-[#100F0D] border border-[#373126] rounded-lg px-2 py-1.5 text-xs text-[#E8E1D2]"
               >
                 <option value="musica">Música</option>
                 <option value="ambiente">Ambiente</option>
                 <option value="efeito">Efeito</option>
               </select>
             </div>
-            {musicError && <p className="text-[11px] text-rose-400">{musicError}</p>}
+            {musicError && <p className="text-[11px] text-[#E8E1D2] bg-[#843F3A]/30 border border-[#843F3A] rounded px-2 py-1">{musicError}</p>}
             <button
               type="submit"
-              className="w-full py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white flex items-center justify-center gap-1 cursor-pointer"
+              className="w-full py-1.5 rounded-lg bg-[#C4A657] hover:bg-[#E3CB80] text-xs font-bold text-[#100F0D] flex items-center justify-center gap-1 cursor-pointer transition-colors"
             >
               <Plus className="w-3.5 h-3.5" /> Adicionar Áudio do YouTube
             </button>
@@ -996,19 +1009,19 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                 key={track.id}
                 className={`rounded-xl p-2.5 border transition-all ${
                   track.tocando
-                    ? 'bg-violet-950/30 border-violet-500/60'
-                    : 'bg-[#20222e] border-zinc-800'
+                    ? 'bg-[#C4A657]/12 border-[#C4A657]/60'
+                    : 'bg-[#2C281F] border-[#373126]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       {track.tocando && (
-                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+                        <span className="w-2 h-2 rounded-full bg-[#547C55] animate-ping" />
                       )}
-                      <span className="text-xs font-bold text-white truncate">{track.titulo}</span>
+                      <span className="text-xs font-bold text-[#E8E1D2] truncate">{track.titulo}</span>
                     </div>
-                    <span className="text-[10px] font-mono uppercase text-zinc-400">
+                    <span className="text-[10px] font-mono uppercase text-[#989080]">
                       Camada: {track.tipoSom} · Áudio em 2º Plano
                     </span>
                   </div>
@@ -1019,8 +1032,8 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                       onClick={() => onToggleTrackPlay(track.id)}
                       className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer ${
                         track.tocando
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-[#14151c] text-zinc-300 hover:text-white border border-zinc-700'
+                          ? 'bg-[#547C55] text-[#E8E1D2]'
+                          : 'bg-[#100F0D] text-[#E8E1D2] hover:text-[#E3CB80] border border-[#373126]'
                       }`}
                       title={
                         track.tocando ? 'Pausar faixa' : 'Tocar faixa (suporta múltiplas ao mesmo tempo)'
@@ -1041,8 +1054,8 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                       onClick={() => onToggleTrackLoop(track.id)}
                       className={`p-1.5 rounded-lg border cursor-pointer ${
                         track.loop
-                          ? 'bg-violet-600/20 border-violet-500 text-violet-300'
-                          : 'bg-[#14151c] border-zinc-800 text-zinc-500'
+                          ? 'bg-[#C4A657]/20 border-[#C4A657] text-[#E3CB80]'
+                          : 'bg-[#100F0D] border-[#373126] text-[#989080]'
                       }`}
                       title="Repetir em Loop"
                     >
@@ -1051,7 +1064,7 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                     <button
                       type="button"
                       onClick={() => onDeleteTrack(track.id)}
-                      className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 cursor-pointer"
+                      className="p-1.5 rounded-lg text-[#989080] hover:text-[#843F3A] cursor-pointer"
                       title="Remover faixa"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -1060,16 +1073,16 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                 </div>
 
                 <div className="mt-2 flex items-center gap-2">
-                  <Volume2 className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                  <Volume2 className="w-3.5 h-3.5 text-[#989080] shrink-0" />
                   <input
                     type="range"
                     min={0}
                     max={100}
                     value={track.volume}
                     onChange={(e) => onChangeTrackVolume(track.id, Number(e.target.value))}
-                    className="flex-1 accent-violet-500 cursor-pointer"
+                    className="flex-1 accent-[#C4A657] cursor-pointer"
                   />
-                  <span className="text-[10px] font-mono text-zinc-300 w-8 text-right">
+                  <span className="text-[10px] font-mono text-[#E8E1D2] w-8 text-right">
                     {track.volume}%
                   </span>
                 </div>
@@ -1090,14 +1103,14 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
             return (
               <div
                 key={sheet.id}
-                className="bg-[#20222e] border border-zinc-800 rounded-xl p-3 space-y-2.5"
+                className="bg-[#2C281F] border border-[#373126] rounded-xl p-3 space-y-2.5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0 flex-1">
                     <img
                       src={sheet.avatarUrl}
                       alt={sheet.nomePersonagem}
-                      className="w-11 h-11 rounded-full object-cover bg-zinc-900 border-2 shrink-0"
+                      className="w-11 h-11 rounded-full object-cover bg-[#100F0D] border-2 shrink-0"
                       style={{ borderColor: sheet.corToken }}
                     />
                     <div className="min-w-0 flex-1">
@@ -1115,7 +1128,7 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                               }
                             }}
                             autoFocus
-                            className="w-full bg-[#14151c] border border-violet-500 rounded px-2 py-0.5 text-xs text-white focus:outline-none"
+                            className="w-full bg-[#100F0D] border border-[#C4A657] rounded px-2 py-0.5 text-xs text-[#E8E1D2] focus:outline-none"
                           />
                           <button
                             type="button"
@@ -1125,14 +1138,14 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                               }
                               setRenamingSheetId(null);
                             }}
-                            className="p-1 rounded bg-emerald-600 text-white"
+                            className="p-1 rounded bg-[#547C55] text-[#E8E1D2] cursor-pointer"
                           >
                             <Check className="w-3 h-3" />
                           </button>
                         </div>
                       ) : (
                         <div className="flex items-center gap-1">
-                          <span className="text-sm font-bold text-white truncate">
+                          <span className="text-sm font-bold text-[#E8E1D2] truncate">
                             {sheet.nomePersonagem}
                           </span>
                           <button
@@ -1141,14 +1154,14 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                               setRenamingSheetId(sheet.id);
                               setRenameSheetText(sheet.nomePersonagem);
                             }}
-                            className="p-1 text-zinc-400 hover:text-white cursor-pointer"
+                            className="p-1 text-[#989080] hover:text-[#E3CB80] cursor-pointer"
                             title="Alterar nome do personagem"
                           >
                             <Edit3 className="w-3 h-3" />
                           </button>
                         </div>
                       )}
-                      <div className="text-xs text-zinc-400 truncate">
+                      <div className="text-xs text-[#989080] truncate">
                         {sheet.raca} · {sheet.classeNivel}
                       </div>
                     </div>
@@ -1157,7 +1170,7 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                     <button
                       type="button"
                       onClick={() => onOpenFullSheet(sheet.id)}
-                      className="px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white cursor-pointer"
+                      className="px-2.5 py-1.5 rounded-lg bg-[#C4A657] hover:bg-[#E3CB80] text-xs font-bold text-[#100F0D] cursor-pointer transition-colors"
                     >
                       Editar Ficha
                     </button>
@@ -1165,7 +1178,7 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                       <button
                         type="button"
                         onClick={() => onDeleteSheet(sheet.id)}
-                        className="p-1.5 rounded-lg bg-zinc-800 hover:bg-rose-900/60 text-zinc-400 hover:text-rose-300 cursor-pointer"
+                        className="p-1.5 rounded-lg bg-[#211E18] hover:bg-[#843F3A] text-[#989080] hover:text-[#E8E1D2] border border-[#373126] cursor-pointer transition-colors"
                         title={`Apagar ficha de ${sheet.nomePersonagem}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -1174,24 +1187,24 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                   </div>
                 </div>
 
-                <div className="grid grid-cols-4 gap-1.5 text-center bg-[#14151c] p-2 rounded-lg border border-zinc-800/80 text-xs font-mono">
+                <div className="grid grid-cols-4 gap-1.5 text-center bg-[#100F0D] p-2 rounded-lg border border-[#373126] text-xs font-mono">
                   <div>
-                    <span className="text-zinc-500 block text-[10px]">PV</span>
-                    <span className="text-emerald-400 font-bold">
+                    <span className="text-[#989080] block text-[10px]">PV</span>
+                    <span className="text-[#547C55] font-bold">
                       {sheet.pvAtual}/{sheet.pvMaximo}
                     </span>
                   </div>
                   <div>
-                    <span className="text-zinc-500 block text-[10px]">PV Temp</span>
-                    <span className="text-amber-300 font-bold">+{sheet.pvTemporario || 0}</span>
+                    <span className="text-[#989080] block text-[10px]">PV Temp</span>
+                    <span className="text-[#E3CB80] font-bold">+{sheet.pvTemporario || 0}</span>
                   </div>
                   <div>
-                    <span className="text-zinc-500 block text-[10px]">CA</span>
-                    <span className="text-sky-400 font-bold">{sheet.classeArmadura}</span>
+                    <span className="text-[#989080] block text-[10px]">CA</span>
+                    <span className="text-[#E8E1D2] font-bold">{sheet.classeArmadura}</span>
                   </div>
                   <div>
-                    <span className="text-zinc-500 block text-[10px]">{'{iniciativa}'}</span>
-                    <span className="text-violet-400 font-bold">{formatModifier(initMod)}</span>
+                    <span className="text-[#989080] block text-[10px]">{'{iniciativa}'}</span>
+                    <span className="text-[#C4A657] font-bold">{formatModifier(initMod)}</span>
                   </div>
                 </div>
               </div>
@@ -1200,22 +1213,22 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
 
           {/* Recent Damage / Healing / VDT Applications History */}
           {damageHistory.length > 0 && (
-            <div className="pt-2 border-t border-zinc-800 space-y-2">
-              <div className="text-xs font-bold text-zinc-300 uppercase tracking-wider">
+            <div className="pt-2 border-t border-[#373126] space-y-2">
+              <div className="text-xs font-bold text-[#989080] uppercase tracking-wider">
                 Últimas Aplicações de Dano / Cura / VDT
               </div>
               {damageHistory.slice(0, 8).map((h) => (
                 <div
                   key={h.id}
-                  className="bg-[#14151c] border border-zinc-800 rounded-xl p-2.5 text-xs font-mono space-y-1"
+                  className="bg-[#100F0D] border border-[#373126] rounded-xl p-2.5 text-xs font-mono space-y-1"
                 >
                   {h.items.map((it, idx) => (
                     <div key={idx} className="flex items-center justify-between gap-2">
-                      <span className="text-zinc-200 truncate">
+                      <span className="text-[#E8E1D2] truncate">
                         <strong>{it.targetDisplayName}</strong> ({it.effect.kind.toUpperCase()}){' '}
                         {it.effect.hasR ? '[R]' : ''}
                       </span>
-                      <span className="text-amber-300 shrink-0">
+                      <span className="text-[#E3CB80] shrink-0">
                         PV {it.report.antes.pv}→{it.report.depois.pv} · Temp {it.report.antes.temp}→
                         {it.report.depois.temp}
                       </span>

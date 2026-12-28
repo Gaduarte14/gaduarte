@@ -631,28 +631,28 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
 
         case 'bold':
           return (
-            <strong key={key} className="font-bold text-white">
+            <strong key={key} className="font-bold text-[#E8E1D2]">
               {renderInlineNodes(node.children, key)}
             </strong>
           );
 
         case 'italic':
           return (
-            <em key={key} className="italic text-zinc-200">
+            <em key={key} className="italic text-[#E8E1D2]/90">
               {renderInlineNodes(node.children, key)}
             </em>
           );
 
         case 'underline':
           return (
-            <span key={key} className="underline decoration-violet-400/80 underline-offset-2">
+            <span key={key} className="underline decoration-[#C4A657] underline-offset-2">
               {renderInlineNodes(node.children, key)}
             </span>
           );
 
         case 'strike':
           return (
-            <s key={key} className="line-through text-zinc-500">
+            <s key={key} className="line-through text-[#989080]">
               {renderInlineNodes(node.children, key)}
             </s>
           );
@@ -661,7 +661,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
           return (
             <code
               key={key}
-              className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700/80 font-mono text-xs text-amber-300"
+              className="px-1.5 py-0.5 rounded bg-[#100F0D] border border-[#373126] font-mono text-xs text-[#E3CB80]"
             >
               {node.code}
             </code>
@@ -678,9 +678,9 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
               <span
                 key={key}
                 title={evaluated?.erro || 'Erro na definição da variável'}
-                className="inline-flex items-center gap-1 px-2 py-0.5 mx-0.5 rounded-md bg-rose-950/90 border border-rose-500/70 text-rose-200 font-mono text-xs font-bold"
+                className="inline-flex items-center gap-1 px-2 py-0.5 mx-0.5 rounded-md bg-[#843F3A]/30 border border-[#843F3A] text-[#E8E1D2] font-mono text-xs font-bold"
               >
-                <AlertTriangle className="w-3 h-3 text-rose-400 shrink-0" />
+                <AlertTriangle className="w-3 h-3 text-[#843F3A] shrink-0" />
                 {node.nomeOriginal}: {evaluated?.ciclo ? '#CICLO!' : '#ERRO!'}
               </span>
             );
@@ -692,9 +692,9 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
             return (
               <span
                 key={key}
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-md bg-[#14151c] border border-violet-400"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-md bg-[#100F0D] border border-[#C4A657]"
               >
-                <span className="text-[11px] font-mono text-zinc-400">{node.nomeOriginal}=</span>
+                <span className="text-[11px] font-mono text-[#989080]">{node.nomeOriginal}=</span>
                 <input
                   type="text"
                   aria-label={`Editar variável ${node.nomeOriginal}`}
@@ -708,7 +708,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                     }
                   }}
                   autoFocus
-                  className="w-20 bg-zinc-900 text-white font-mono text-xs px-1.5 py-0.5 rounded border border-zinc-700 focus:outline-none focus:border-violet-400"
+                  className="w-20 bg-[#211E18] text-[#E8E1D2] font-mono text-xs px-1.5 py-0.5 rounded border border-[#373126] focus:outline-none focus:border-[#C4A657]"
                 />
                 <button
                   type="button"
@@ -717,7 +717,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                       handleQuickUpdateVar(node.nomeOriginal, editingVarInput);
                     }
                   }}
-                  className="p-0.5 rounded bg-emerald-600 text-white hover:bg-emerald-500 cursor-pointer"
+                  className="p-0.5 rounded bg-[#547C55] text-[#E8E1D2] hover:bg-[#547C55]/85 cursor-pointer"
                   title="Salvar valor"
                 >
                   <Check className="w-3 h-3" />
@@ -729,7 +729,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
           return (
             <span
               key={key}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-md bg-violet-950/60 border border-violet-500/50 text-violet-100 font-mono text-xs"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-md bg-[#2C281F] border border-[#C4A657]/60 text-[#E8E1D2] font-mono text-xs"
               title={`Variável [${node.nomeOriginal} = ${node.expressaoBruta}] → Clique para editar`}
             >
               <button
@@ -738,18 +738,18 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                   setEditingVarKey(node.chaveNormalizada);
                   setEditingVarInput(node.expressaoBruta);
                 }}
-                className="inline-flex items-center gap-1 hover:text-amber-300 cursor-pointer"
+                className="inline-flex items-center gap-1 hover:text-[#E3CB80] cursor-pointer"
               >
-                <span className="text-violet-300/90 text-[11px]">{node.nomeOriginal}:</span>
-                <strong className="text-white font-bold">{formatCalculatedNumber(val)}</strong>
+                <span className="text-[#C4A657] text-[11px]">{node.nomeOriginal}:</span>
+                <strong className="text-[#E8E1D2] font-bold">{formatCalculatedNumber(val)}</strong>
               </button>
               {isNumericLiteral && (
-                <span className="inline-flex items-center gap-0.5 ml-0.5 border-l border-violet-500/30 pl-1">
+                <span className="inline-flex items-center gap-0.5 ml-0.5 border-l border-[#373126] pl-1">
                   <button
                     type="button"
                     aria-label={`Diminuir ${node.nomeOriginal}`}
                     onClick={() => handleQuickUpdateVar(node.nomeOriginal, String(val - 1))}
-                    className="p-0.5 rounded hover:bg-violet-800/60 text-violet-300 hover:text-white cursor-pointer"
+                    className="p-0.5 rounded hover:bg-[#373126] text-[#C4A657] hover:text-[#E3CB80] cursor-pointer"
                     title={`Diminuir ${node.nomeOriginal} (-1)`}
                   >
                     <Minus className="w-2.5 h-2.5" />
@@ -758,7 +758,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                     type="button"
                     aria-label={`Aumentar ${node.nomeOriginal}`}
                     onClick={() => handleQuickUpdateVar(node.nomeOriginal, String(val + 1))}
-                    className="p-0.5 rounded hover:bg-violet-800/60 text-violet-300 hover:text-white cursor-pointer"
+                    className="p-0.5 rounded hover:bg-[#373126] text-[#C4A657] hover:text-[#E3CB80] cursor-pointer"
                     title={`Aumentar ${node.nomeOriginal} (+1)`}
                   >
                     <Plus className="w-2.5 h-2.5" />
@@ -776,9 +776,9 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
               <span
                 key={key}
                 title={res.erro || 'Fórmula ou variável inválida'}
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded bg-rose-950/90 border border-rose-500/70 text-rose-200 font-mono text-xs font-bold"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded bg-[#843F3A]/30 border border-[#843F3A] text-[#E8E1D2] font-mono text-xs font-bold"
               >
-                <AlertTriangle className="w-3 h-3 text-rose-400 shrink-0" />
+                <AlertTriangle className="w-3 h-3 text-[#843F3A] shrink-0" />
                 {res.textoFormatado}
               </span>
             );
@@ -787,7 +787,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
             <span
               key={key}
               title={`Fórmula: {${node.expressaoBruta}} = ${res.textoFormatado}`}
-              className="inline-flex items-center px-1.5 py-0.5 mx-0.5 rounded bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 font-mono text-xs font-bold"
+              className="inline-flex items-center px-1.5 py-0.5 mx-0.5 rounded bg-[#547C55]/25 border border-[#547C55]/60 text-[#E8E1D2] font-mono text-xs font-bold"
             >
               {res.textoFormatado}
             </span>
@@ -803,11 +803,11 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                 type="button"
                 onClick={() => handleTriggerCalc(node.expressao, node.rotulo)}
                 title={`Calcular: ${node.expressao}`}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 mx-0.5 my-0.5 rounded-lg bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/50 text-amber-200 text-xs font-semibold transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 mx-0.5 my-0.5 rounded-lg bg-[#2C281F] hover:bg-[#373126] border border-[#C4A657]/60 text-[#E3CB80] text-xs font-semibold transition-colors cursor-pointer"
               >
-                <Calculator className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <Calculator className="w-3.5 h-3.5 text-[#C4A657] shrink-0" />
                 <span>{node.rotulo}</span>
-                <span className="px-1.5 py-0.2 rounded bg-black/40 font-mono text-[11px] text-amber-300">
+                <span className="px-1.5 py-0.2 rounded bg-[#100F0D] font-mono text-[11px] text-[#E3CB80]">
                   {calcPreview.textoFormatado}
                 </span>
               </button>
@@ -824,11 +824,11 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
               type="button"
               onClick={() => handleTriggerRoll(node.expressao, node.rotulo)}
               title={`Rolar ${node.rotulo}: ${resolvedPreview.expressaoResolvida} (Original: ${node.expressao})`}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 mx-0.5 my-0.5 rounded-lg bg-violet-600/25 hover:bg-violet-600/45 border border-violet-500/60 text-violet-100 text-xs font-semibold transition-all shadow-sm hover:shadow-violet-500/10 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 mx-0.5 my-0.5 rounded-lg bg-[#C4A657]/20 hover:bg-[#C4A657]/35 border border-[#C4A657]/70 text-[#E8E1D2] text-xs font-semibold transition-all shadow-sm cursor-pointer"
             >
-              <Dices className="w-3.5 h-3.5 text-violet-300 shrink-0" />
+              <Dices className="w-3.5 h-3.5 text-[#E3CB80] shrink-0" />
               <span>{node.rotulo}</span>
-              <span className="px-1.5 py-0.2 rounded bg-[#14151c]/90 font-mono text-[11px] text-amber-300 border border-violet-500/30">
+              <span className="px-1.5 py-0.2 rounded bg-[#100F0D] font-mono text-[11px] text-[#E3CB80] border border-[#373126]">
                 {resolvedPreview.expressaoResolvida}
               </span>
             </button>
@@ -848,9 +848,9 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                 handleTriggerRoll(node.expressaoOriginal, `Rolagem ${node.expressaoOriginal}`)
               }
               title={`Clique para rolar: ${resolvedPreview.expressaoResolvida}`}
-              className="inline-flex items-center gap-1 px-2 py-0.5 mx-0.5 rounded-md bg-sky-950/70 hover:bg-sky-900/80 border border-sky-500/50 text-sky-200 font-mono text-xs font-semibold transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-0.5 mx-0.5 rounded-md bg-[#2C281F] hover:bg-[#C4A657] border border-[#C4A657]/60 text-[#E3CB80] hover:text-[#100F0D] font-mono text-xs font-semibold transition-colors cursor-pointer"
             >
-              <Dices className="w-3 h-3 text-sky-400 shrink-0" />
+              <Dices className="w-3 h-3 shrink-0" />
               <span>{resolvedPreview.expressaoResolvida}</span>
             </button>
           );
@@ -872,7 +872,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
           return (
             <h1
               key={key}
-              className="text-xl sm:text-2xl font-extrabold text-white tracking-tight border-b border-zinc-800 pb-2 mt-2 mb-3"
+              className="text-xl sm:text-2xl font-extrabold text-[#E8E1D2] tracking-tight border-b border-[#373126] pb-2 mt-2 mb-3"
             >
               {renderInlineNodes(block.children, key)}
             </h1>
@@ -882,14 +882,14 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
           return (
             <h2
               key={key}
-              className="text-base sm:text-lg font-bold text-violet-200 tracking-tight mt-5 mb-2 flex items-center gap-2"
+              className="text-base sm:text-lg font-bold text-[#E3CB80] tracking-tight mt-5 mb-2 flex items-center gap-2"
             >
               {renderInlineNodes(block.children, key)}
             </h2>
           );
         }
         return (
-          <h3 key={key} className="text-sm sm:text-base font-bold text-amber-200 mt-4 mb-1.5">
+          <h3 key={key} className="text-sm sm:text-base font-bold text-[#C4A657] mt-4 mb-1.5">
             {renderInlineNodes(block.children, key)}
           </h3>
         );
@@ -897,7 +897,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
 
       case 'subtext':
         return (
-          <p key={key} className="text-xs text-zinc-400 leading-relaxed -mt-1 mb-2.5">
+          <p key={key} className="text-xs text-[#989080] leading-relaxed -mt-1 mb-2.5">
             {renderInlineNodes(block.children, key)}
           </p>
         );
@@ -906,20 +906,20 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
         return (
           <blockquote
             key={key}
-            className="border-l-4 border-violet-500/70 bg-violet-950/15 pl-3.5 py-2 my-2.5 rounded-r-lg text-sm text-zinc-300 italic"
+            className="border-l-4 border-[#C4A657] bg-[#2C281F]/60 pl-3.5 py-2 my-2.5 rounded-r-lg text-sm text-[#E8E1D2]/90 italic"
           >
             {renderInlineNodes(block.children, key)}
           </blockquote>
         );
 
       case 'hr':
-        return <hr key={key} className="border-zinc-800 my-4" />;
+        return <hr key={key} className="border-[#373126] my-4" />;
 
       case 'code_block':
         return (
           <pre
             key={key}
-            className="bg-[#0e1017] border border-zinc-800 rounded-xl p-3 my-3 overflow-x-auto font-mono text-xs text-zinc-200 leading-relaxed"
+            className="bg-[#100F0D] border border-[#373126] rounded-xl p-3 my-3 overflow-x-auto font-mono text-xs text-[#E8E1D2] leading-relaxed"
           >
             <code>{block.code}</code>
           </pre>
@@ -927,7 +927,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
 
       case 'ul':
         return (
-          <ul key={key} className="list-disc list-inside space-y-1.5 my-2.5 text-sm text-zinc-200">
+          <ul key={key} className="list-disc list-inside space-y-1.5 my-2.5 text-sm text-[#E8E1D2]">
             {block.items.map((itemNodes, itemIdx) => (
               <li key={`${key}-li-${itemIdx}`} className="leading-relaxed">
                 {renderInlineNodes(itemNodes, `${key}-li-${itemIdx}`)}
@@ -940,7 +940,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
         return (
           <ol
             key={key}
-            className="list-decimal list-inside space-y-1.5 my-2.5 text-sm text-zinc-200"
+            className="list-decimal list-inside space-y-1.5 my-2.5 text-sm text-[#E8E1D2]"
           >
             {block.items.map((itemNodes, itemIdx) => (
               <li key={`${key}-oli-${itemIdx}`} className="leading-relaxed">
@@ -954,11 +954,11 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
         return (
           <div
             key={key}
-            className="my-3 w-full overflow-x-auto rounded-xl border border-zinc-800 bg-[#14151c]"
+            className="my-3 w-full overflow-x-auto rounded-xl border border-[#373126] bg-[#100F0D]"
           >
             <table className="w-full min-w-[480px] border-collapse text-left text-xs sm:text-sm">
               <thead>
-                <tr className="bg-[#20222e] border-b border-zinc-700/80 text-zinc-200">
+                <tr className="bg-[#2C281F] border-b border-[#373126] text-[#E8E1D2]">
                   {block.headers.map((headerNodes, hIdx) => {
                     const align = block.alignments[hIdx] || 'left';
                     const alignClass =
@@ -970,7 +970,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                     return (
                       <th
                         key={`${key}-th-${hIdx}`}
-                        className={`px-3 py-2.5 font-bold uppercase tracking-wider text-[11px] text-zinc-300 ${alignClass}`}
+                        className={`px-3 py-2.5 font-bold uppercase tracking-wider text-[11px] text-[#E3CB80] ${alignClass}`}
                       >
                         {renderInlineNodes(headerNodes, `${key}-th-${hIdx}`)}
                       </th>
@@ -978,11 +978,11 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                   })}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-800/80">
+              <tbody className="divide-y divide-[#373126]">
                 {block.rows.map((rowCells, rIdx) => (
                   <tr
                     key={`${key}-tr-${rIdx}`}
-                    className="hover:bg-zinc-800/35 transition-colors"
+                    className="hover:bg-[#2C281F]/50 transition-colors"
                   >
                     {rowCells.map((cellNodes, cIdx) => {
                       const align = block.alignments[cIdx] || 'left';
@@ -995,7 +995,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                       return (
                         <td
                           key={`${key}-td-${rIdx}-${cIdx}`}
-                          className={`px-3 py-2 text-zinc-200 align-middle ${alignClass}`}
+                          className={`px-3 py-2 text-[#E8E1D2] align-middle ${alignClass}`}
                         >
                           {renderInlineNodes(cellNodes, `${key}-td-${rIdx}-${cIdx}`)}
                         </td>
@@ -1010,7 +1010,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
 
       case 'paragraph':
         return (
-          <p key={key} className="text-sm text-zinc-200 leading-relaxed my-2">
+          <p key={key} className="text-sm text-[#E8E1D2] leading-relaxed my-2">
             {renderInlineNodes(block.children, key)}
           </p>
         );
@@ -1031,16 +1031,16 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
 
     const modalNode = (
       <div
-        className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-xs flex items-center justify-center p-2 md:p-5 overflow-y-auto"
+        className="fixed inset-0 z-[100] bg-[#100F0D]/85 backdrop-blur-xs flex items-center justify-center p-2 md:p-5 overflow-y-auto"
         role="dialog"
         aria-label={`Nota Particular: ${activeNote.titulo}`}
       >
-        <div className="w-full max-w-6xl bg-[#16171f] border border-zinc-700/90 rounded-2xl shadow-2xl overflow-hidden flex flex-col h-[92vh] max-h-[94vh]">
+        <div className="w-full max-w-6xl bg-[#211E18] border border-[#373126] rounded-2xl shadow-2xl overflow-hidden flex flex-col h-[92vh] max-h-[94vh]">
           {/* TOP BANNER IGUAL AO CABEÇALHO DA FICHA D&D 5E */}
-          <div className="bg-[#1e202b] border-b border-zinc-800 px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
+          <div className="bg-[#2C281F] border-b border-[#373126] px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3.5 min-w-0 flex-1">
-              <div className="w-12 h-12 rounded-xl bg-violet-600/20 border-2 border-violet-500/60 flex items-center justify-center shrink-0">
-                <BookOpen className="w-6 h-6 text-violet-300" />
+              <div className="w-12 h-12 rounded-xl bg-[#C4A657]/15 border-2 border-[#C4A657]/60 flex items-center justify-center shrink-0">
+                <BookOpen className="w-6 h-6 text-[#E3CB80]" />
               </div>
 
               <div className="min-w-0 flex-1">
@@ -1050,10 +1050,10 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                     aria-label="Nome da Nota"
                     value={activeNote.titulo}
                     onChange={(e) => handleUpdateNoteTitle(activeNote.id, e.target.value)}
-                    className="text-xl font-bold text-white bg-transparent border-b border-transparent hover:border-zinc-700 focus:border-violet-500 focus:outline-none w-56 sm:w-72"
+                    className="text-xl font-bold text-[#E8E1D2] bg-transparent border-b border-transparent hover:border-[#373126] focus:border-[#C4A657] focus:outline-none w-56 sm:w-72"
                     style={{ fontFamily: 'Cinzel, serif' }}
                   />
-                  <span className="text-xs text-zinc-400 font-mono">
+                  <span className="text-xs text-[#989080] font-mono">
                     · NOTA PARTICULAR ({nomeCriador}) ·{' '}
                     {currentFolder ? `Pasta: ${currentFolder.nome}` : 'Sem Pasta'}
                   </span>
@@ -1062,14 +1062,14 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                 {/* Seletores rápidos no subcabeçalho (Pasta da Nota + Troca Rápida de Nota) */}
                 <div className="flex items-center gap-3 mt-1.5 text-xs flex-wrap">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] text-zinc-400 uppercase font-semibold">
+                    <span className="text-[10px] text-[#989080] uppercase font-semibold">
                       PASTA:
                     </span>
                     <select
                       aria-label="Pasta da nota aberta"
                       value={activeNote.pastaId || ''}
                       onChange={(e) => handleMoveNoteFolder(activeNote.id, e.target.value)}
-                      className="bg-[#14151c] border border-zinc-800 rounded px-2 py-0.5 text-zinc-200 text-xs focus:outline-none focus:border-violet-500"
+                      className="bg-[#100F0D] border border-[#373126] rounded px-2 py-0.5 text-[#E8E1D2] text-xs focus:outline-none focus:border-[#C4A657]"
                     >
                       <option value="">Sem Pasta</option>
                       {privateFolders.map((f) => (
@@ -1080,17 +1080,17 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                     </select>
                   </div>
 
-                  <span className="text-zinc-600">·</span>
+                  <span className="text-[#373126]">·</span>
 
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] text-zinc-400 uppercase font-semibold">
+                    <span className="text-[10px] text-[#989080] uppercase font-semibold">
                       ALTERNAR NOTA:
                     </span>
                     <select
                       aria-label="Alternar para outra nota particular"
                       value={activeNote.id}
                       onChange={(e) => setOpenedNoteModalId(e.target.value)}
-                      className="bg-[#14151c] border border-zinc-800 rounded px-2 py-0.5 text-violet-200 font-semibold text-xs focus:outline-none focus:border-violet-500"
+                      className="bg-[#100F0D] border border-[#373126] rounded px-2 py-0.5 text-[#E3CB80] font-semibold text-xs focus:outline-none focus:border-[#C4A657]"
                     >
                       {privateNotes.map((n) => {
                         const fName = privateFolders.find((f) => f.id === n.pastaId)?.nome;
@@ -1103,8 +1103,8 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                     </select>
                   </div>
 
-                  <span className="text-zinc-600 hidden sm:inline">·</span>
-                  <span className="text-[11px] text-emerald-400 font-mono hidden sm:inline">
+                  <span className="text-[#373126] hidden sm:inline">·</span>
+                  <span className="text-[11px] text-[#547C55] font-mono hidden sm:inline">
                     {variablesList.length} variáveis reativas ativas
                   </span>
                 </div>
@@ -1113,14 +1113,14 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
 
             {/* CONTROLES DO TOPO DIREITO DA TELA DE NOTA */}
             <div className="flex items-center gap-2 flex-wrap">
-              <div className="inline-flex rounded-xl bg-[#14151c] p-1 border border-zinc-800">
+              <div className="inline-flex rounded-xl bg-[#100F0D] p-1 border border-[#373126]">
                 <button
                   type="button"
                   onClick={() => setMode('ler')}
                   className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
                     mode === 'ler'
-                      ? 'bg-violet-600 text-white shadow'
-                      : 'text-zinc-400 hover:text-white'
+                      ? 'bg-[#C4A657] text-[#100F0D] shadow'
+                      : 'text-[#989080] hover:text-[#E8E1D2]'
                   }`}
                 >
                   <Sparkles className="w-3.5 h-3.5" />
@@ -1131,8 +1131,8 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                   onClick={() => setMode('editar')}
                   className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
                     mode === 'editar'
-                      ? 'bg-amber-600 text-white shadow'
-                      : 'text-zinc-400 hover:text-white'
+                      ? 'bg-[#E3CB80] text-[#100F0D] shadow'
+                      : 'text-[#989080] hover:text-[#E8E1D2]'
                   }`}
                 >
                   <Edit3 className="w-3.5 h-3.5" />
@@ -1146,8 +1146,8 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                   onClick={() => setSplitPreviewInEdit((prev) => !prev)}
                   className={`hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
                     splitPreviewInEdit
-                      ? 'bg-violet-950/60 border-violet-500/60 text-violet-200'
-                      : 'bg-[#14151c] border-zinc-800 text-zinc-400 hover:text-white'
+                      ? 'bg-[#C4A657]/20 border-[#C4A657]/60 text-[#E3CB80]'
+                      : 'bg-[#100F0D] border-[#373126] text-[#989080] hover:text-[#E8E1D2]'
                   }`}
                   title="Alternar visualização lado a lado enquanto edita"
                 >
@@ -1161,15 +1161,15 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                 onClick={() => setShowVariablesPanel((prev) => !prev)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-semibold border flex items-center gap-1.5 cursor-pointer ${
                   showVariablesPanel || errorVariables.length > 0
-                    ? 'bg-violet-950/60 border-violet-500/60 text-violet-200'
-                    : 'bg-[#14151c] border-zinc-800 text-zinc-300 hover:text-white'
+                    ? 'bg-[#C4A657]/20 border-[#C4A657]/60 text-[#E3CB80]'
+                    : 'bg-[#100F0D] border-[#373126] text-[#E8E1D2] hover:border-[#C4A657]/50'
                 }`}
                 title="Inspecionar todas as variáveis e modificadores calculados das suas notas"
               >
                 <Calculator className="w-3.5 h-3.5" />
                 <span>Variáveis ({variablesList.length})</span>
                 {errorVariables.length > 0 && (
-                  <span className="px-1.5 py-0.2 rounded bg-rose-600 text-white text-[10px] font-bold">
+                  <span className="px-1.5 py-0.2 rounded bg-[#843F3A] text-[#E8E1D2] text-[10px] font-bold">
                     {errorVariables.length}
                   </span>
                 )}
@@ -1180,8 +1180,8 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                 onClick={() => setShowSyntaxHelp((prev) => !prev)}
                 className={`p-2 rounded-xl border cursor-pointer ${
                   showSyntaxHelp
-                    ? 'bg-amber-500/20 border-amber-500 text-amber-300'
-                    : 'bg-[#14151c] border-zinc-800 text-zinc-400 hover:text-white'
+                    ? 'bg-[#C4A657]/20 border-[#C4A657] text-[#E3CB80]'
+                    : 'bg-[#100F0D] border-[#373126] text-[#989080] hover:text-[#E8E1D2]'
                 }`}
                 title="Guia rápido de sintaxe (Markdown Discord, Variáveis e Botões)"
               >
@@ -1198,7 +1198,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                   }
                 }}
                 aria-label="Fechar tela da nota"
-                className="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-rose-600 text-zinc-200 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="px-3 py-1.5 rounded-xl bg-[#211E18] border border-[#373126] hover:bg-[#843F3A] hover:border-[#843F3A] text-[#E8E1D2] text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
                 title="Fechar tela da nota e voltar"
               >
                 <X className="w-4 h-4" />
@@ -1212,20 +1212,20 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
             <div
               className={`flex items-center justify-between gap-2 px-5 py-2 text-xs border-b ${
                 lastActionFeedback.tipo === 'erro'
-                  ? 'bg-rose-950/70 border-rose-500/50 text-rose-200'
+                  ? 'bg-[#843F3A]/25 border-[#843F3A]/60 text-[#E8E1D2]'
                   : lastActionFeedback.tipo === 'calculo'
-                  ? 'bg-amber-950/60 border-amber-500/40 text-amber-200'
-                  : 'bg-emerald-950/60 border-emerald-500/40 text-emerald-200'
+                  ? 'bg-[#C4A657]/20 border-[#C4A657]/50 text-[#E3CB80]'
+                  : 'bg-[#547C55]/25 border-[#547C55]/60 text-[#E8E1D2]'
               }`}
             >
               <div className="flex items-center gap-2 min-w-0">
                 <Dices className="w-4 h-4 shrink-0" />
                 <span className="truncate">
                   <strong>{lastActionFeedback.rotulo}:</strong> rolagem enviada para o chat de dados{' '}
-                  <code className="px-1.5 py-0.5 rounded bg-black/40 font-mono text-white">
+                  <code className="px-1.5 py-0.5 rounded bg-[#100F0D]/70 font-mono text-[#E3CB80]">
                     {lastActionFeedback.expressaoResolvida}
                   </code>{' '}
-                  <span className="text-zinc-400">
+                  <span className="text-[#989080]">
                     (fórmula original: {lastActionFeedback.expressaoOriginal})
                   </span>
                 </span>
@@ -1233,7 +1233,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
               <button
                 type="button"
                 onClick={() => setLastActionFeedback(null)}
-                className="text-zinc-400 hover:text-white cursor-pointer"
+                className="text-[#989080] hover:text-[#E8E1D2] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1242,50 +1242,50 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
 
           {/* GUIA RÁPIDO DE SINTAXE */}
           {showSyntaxHelp && (
-            <div className="px-5 py-3.5 bg-[#14151c] border-b border-zinc-800 text-xs space-y-2">
+            <div className="px-5 py-3.5 bg-[#100F0D] border-b border-[#373126] text-xs space-y-2">
               <div className="flex items-center justify-between">
-                <span className="font-bold text-amber-300 uppercase tracking-wider">
-                  Como Usar Fórmulas, Variáveis e Botões nas Notas (Estilo Quest Portal)
+                <span className="font-bold text-[#E3CB80] uppercase tracking-wider">
+                  Como Usar Fórmulas, Variáveis e Botões nas Notas
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowSyntaxHelp(false)}
-                  className="text-zinc-400 hover:text-white cursor-pointer"
+                  className="text-[#989080] hover:text-[#E8E1D2] cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 font-mono text-[11px]">
-                <div className="bg-[#1e202b] p-3 rounded-xl border border-zinc-800 space-y-1">
-                  <div className="text-violet-300 font-bold font-sans">1. Variáveis & Fórmulas</div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 font-mono text-[11px] text-[#E8E1D2]">
+                <div className="bg-[#2C281F] p-3 rounded-xl border border-[#373126] space-y-1">
+                  <div className="text-[#E3CB80] font-bold font-sans">1. Variáveis & Fórmulas</div>
                   <div>
-                    <code className="text-amber-300">[destreza = 18]</code> → cria atributo
+                    <code className="text-[#C4A657]">[destreza = 18]</code> → cria atributo
                   </div>
                   <div>
-                    <code className="text-amber-300">[mod_des = floor((destreza - 10) / 2)]</code>
+                    <code className="text-[#C4A657]">[mod_des = floor((destreza - 10) / 2)]</code>
                   </div>
                   <div>
-                    <code className="text-emerald-300">{'{+mod_des}'}</code> → exibe{' '}
+                    <code className="text-[#547C55]">{'{+mod_des}'}</code> → exibe{' '}
                     <strong>+4</strong>
                   </div>
                 </div>
-                <div className="bg-[#1e202b] p-3 rounded-xl border border-zinc-800 space-y-1">
-                  <div className="text-violet-300 font-bold font-sans">
+                <div className="bg-[#2C281F] p-3 rounded-xl border border-[#373126] space-y-1">
+                  <div className="text-[#E3CB80] font-bold font-sans">
                     2. Botões & Dados no Texto
                   </div>
                   <div>
-                    <code className="text-sky-300">[rolar: Ataque | 1d20 + {'{mod_des}'}]</code>
+                    <code className="text-[#E3CB80]">[rolar: Ataque | 1d20 + {'{mod_des}'}]</code>
                   </div>
                   <div>
-                    <code className="text-sky-300">[calc: CD Magia | 8 + prof + mod_int]</code>
+                    <code className="text-[#E3CB80]">[calc: CD Magia | 8 + prof + mod_int]</code>
                   </div>
                   <div>
-                    Dados diretos: <code className="text-sky-300">1d20-100</code> ou{' '}
-                    <code className="text-sky-300">1d20+ 100</code>
+                    Dados diretos: <code className="text-[#E3CB80]">1d20-100</code> ou{' '}
+                    <code className="text-[#E3CB80]">1d20+ 100</code>
                   </div>
                 </div>
-                <div className="bg-[#1e202b] p-3 rounded-xl border border-zinc-800 space-y-1">
-                  <div className="text-violet-300 font-bold font-sans">3. Markdown do Discord</div>
+                <div className="bg-[#2C281F] p-3 rounded-xl border border-[#373126] space-y-1">
+                  <div className="text-[#E3CB80] font-bold font-sans">3. Markdown do Discord</div>
                   <div>
                     <code># Título</code> • <code>-# Subtexto pequeno cinza</code>
                   </div>
@@ -1307,12 +1307,12 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
               {mode === 'editar' ? (
                 <div className="flex-1 flex flex-col min-h-0 p-4 sm:p-5 space-y-3">
                   {/* Barra de Inserção Rápida */}
-                  <div className="flex items-center gap-2 flex-wrap bg-[#14151c] p-2.5 rounded-xl border border-zinc-800 text-xs">
-                    <span className="text-zinc-400 font-semibold mr-1">Inserir rápido:</span>
+                  <div className="flex items-center gap-2 flex-wrap bg-[#100F0D] p-2.5 rounded-xl border border-[#373126] text-xs">
+                    <span className="text-[#989080] font-semibold mr-1">Inserir rápido:</span>
                     <button
                       type="button"
                       onClick={() => handleInsertSnippet('[novo_atributo = 16]')}
-                      className="px-2.5 py-1 rounded-lg bg-[#20222e] hover:bg-violet-600/30 border border-zinc-700 text-violet-200 font-mono text-xs cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-[#2C281F] hover:bg-[#C4A657]/20 border border-[#373126] hover:border-[#C4A657]/60 text-[#E3CB80] font-mono text-xs cursor-pointer"
                     >
                       [var = valor]
                     </button>
@@ -1321,7 +1321,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                       onClick={() =>
                         handleInsertSnippet('[mod_atr = floor((novo_atributo - 10) / 2)]')
                       }
-                      className="px-2.5 py-1 rounded-lg bg-[#20222e] hover:bg-violet-600/30 border border-zinc-700 text-emerald-300 font-mono text-xs cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-[#2C281F] hover:bg-[#547C55]/25 border border-[#373126] hover:border-[#547C55] text-[#547C55] font-mono text-xs cursor-pointer"
                     >
                       floor((x-10)/2)
                     </button>
@@ -1330,14 +1330,14 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                       onClick={() =>
                         handleInsertSnippet('[rolar: Ataque | 1d20 + {mod_des} + {prof}]')
                       }
-                      className="px-2.5 py-1 rounded-lg bg-[#20222e] hover:bg-violet-600/30 border border-zinc-700 text-sky-300 font-mono text-xs cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-[#2C281F] hover:bg-[#C4A657]/20 border border-[#373126] hover:border-[#C4A657]/60 text-[#C4A657] font-mono text-xs cursor-pointer"
                     >
                       [rolar: Rótulo | 1d20]
                     </button>
                     <button
                       type="button"
                       onClick={() => handleInsertSnippet('-# Subtexto pequeno estilo Discord')}
-                      className="px-2.5 py-1 rounded-lg bg-[#20222e] hover:bg-violet-600/30 border border-zinc-700 text-zinc-300 font-mono text-xs cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-[#2C281F] hover:bg-[#C4A657]/20 border border-[#373126] text-[#989080] hover:text-[#E8E1D2] font-mono text-xs cursor-pointer"
                     >
                       -# subtexto
                     </button>
@@ -1348,14 +1348,14 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                           '\n| Habilidade | Bônus | Ação |\n| :--- | :---: | :--- |\n| Golpe Rápido | {+mod_des} | [rolar: Golpe Rápido | 1d20 + {mod_des}] |'
                         )
                       }
-                      className="px-2.5 py-1 rounded-lg bg-[#20222e] hover:bg-violet-600/30 border border-zinc-700 text-amber-300 font-mono text-xs flex items-center gap-1 cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-[#2C281F] hover:bg-[#C4A657]/20 border border-[#373126] hover:border-[#C4A657]/60 text-[#E3CB80] font-mono text-xs flex items-center gap-1 cursor-pointer"
                     >
                       <Table className="w-3.5 h-3.5" /> Tabela
                     </button>
                     <button
                       type="button"
                       onClick={() => handleInsertSnippet('\n```\nBloco de código\n```')}
-                      className="px-2.5 py-1 rounded-lg bg-[#20222e] hover:bg-violet-600/30 border border-zinc-700 text-zinc-300 font-mono text-xs flex items-center gap-1 cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-[#2C281F] hover:bg-[#C4A657]/20 border border-[#373126] text-[#E8E1D2] font-mono text-xs flex items-center gap-1 cursor-pointer"
                     >
                       <Code className="w-3.5 h-3.5" /> Código
                     </button>
@@ -1372,12 +1372,12 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                       value={activeNote.conteudo}
                       onChange={(e) => handleUpdateActiveNoteContent(e.target.value)}
                       placeholder="Digite sua nota particular usando Markdown do Discord, [variavel = valor], {formulas} e [rolar: Rótulo | 1d20 + {mod}]..."
-                      className="w-full h-full bg-[#101118] border border-zinc-800 focus:border-violet-500 rounded-xl p-4 font-mono text-sm text-zinc-100 leading-relaxed resize-none focus:outline-none"
+                      className="w-full h-full bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-xl p-4 font-mono text-sm text-[#E8E1D2] placeholder-[#989080] leading-relaxed resize-none focus:outline-none"
                     />
 
                     {splitPreviewInEdit && (
-                      <div className="hidden lg:flex flex-col h-full bg-[#12131c] border border-zinc-800/90 rounded-xl overflow-hidden">
-                        <div className="px-4 py-2 bg-[#1a1c26] border-b border-zinc-800 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                      <div className="hidden lg:flex flex-col h-full bg-[#100F0D] border border-[#373126] rounded-xl overflow-hidden">
+                        <div className="px-4 py-2 bg-[#2C281F] border-b border-[#373126] text-[11px] font-bold uppercase tracking-wider text-[#989080]">
                           Pré-visualização Interativa em Tempo Real
                         </div>
                         <div className="flex-1 overflow-y-auto p-5 space-y-1">
@@ -1390,8 +1390,8 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
               ) : (
                 <div className="flex-1 overflow-y-auto px-6 py-6 sm:px-10 sm:py-8 space-y-1.5">
                   {parsedBlocks.length === 0 ? (
-                    <div className="text-center py-16 text-zinc-500 text-sm">
-                      Nota vazia. Clique em <strong>Editar Texto</strong> no topo para escrever.
+                    <div className="text-center py-16 text-[#989080] text-sm">
+                      Nota vazia. Clique em <strong className="text-[#E3CB80]">Editar Texto</strong> no topo para escrever.
                     </div>
                   ) : (
                     parsedBlocks.map((block, idx) => renderBlock(block, idx))
@@ -1402,22 +1402,22 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
 
             {/* PAINEL LATERAL DE VARIÁVEIS DENTRO DO MODAL */}
             {showVariablesPanel && (
-              <div className="w-full lg:w-80 border-t lg:border-t-0 lg:border-l border-zinc-800 bg-[#14151c] flex flex-col max-h-64 lg:max-h-none overflow-y-auto p-4 space-y-3 shrink-0">
+              <div className="w-full lg:w-80 border-t lg:border-t-0 lg:border-l border-[#373126] bg-[#100F0D] flex flex-col max-h-64 lg:max-h-none overflow-y-auto p-4 space-y-3 shrink-0">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-violet-300">
+                  <span className="text-xs font-bold uppercase tracking-wider text-[#E3CB80]">
                     Suas Variáveis ({variablesList.length})
                   </span>
                   <button
                     type="button"
                     onClick={() => setShowVariablesPanel(false)}
-                    className="text-zinc-500 hover:text-white cursor-pointer"
+                    className="text-[#989080] hover:text-[#E8E1D2] cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
-                <p className="text-xs text-zinc-400 leading-relaxed">
+                <p className="text-xs text-[#989080] leading-relaxed">
                   Variáveis definidas em qualquer uma das suas notas podem ser usadas em todas as
-                  suas pastas com <code className="text-emerald-300">{'{nome}'}</code>.
+                  suas pastas com <code className="text-[#547C55]">{'{nome}'}</code>.
                 </p>
 
                 <div className="space-y-2">
@@ -1426,24 +1426,24 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                       key={v.chaveNormalizada}
                       className={`p-2.5 rounded-xl border text-xs font-mono flex items-center justify-between gap-2 ${
                         v.erro || v.ciclo
-                          ? 'bg-rose-950/40 border-rose-500/60 text-rose-200'
-                          : 'bg-[#20222e] border-zinc-800 text-zinc-200'
+                          ? 'bg-[#843F3A]/20 border-[#843F3A]/60 text-[#E8E1D2]'
+                          : 'bg-[#2C281F] border-[#373126] text-[#E8E1D2]'
                       }`}
                     >
                       <div className="min-w-0">
-                        <div className="font-bold text-violet-300 truncate">{`{${v.chaveNormalizada}}`}</div>
-                        <div className="text-[10px] text-zinc-400 truncate" title={v.expressaoBruta}>
+                        <div className="font-bold text-[#E3CB80] truncate">{`{${v.chaveNormalizada}}`}</div>
+                        <div className="text-[10px] text-[#989080] truncate" title={v.expressaoBruta}>
                           = {v.expressaoBruta} ({v.notaTitulo})
                         </div>
-                        {v.erro && <div className="text-[10px] text-rose-400">{v.erro}</div>}
+                        {v.erro && <div className="text-[10px] text-[#843F3A]">{v.erro}</div>}
                       </div>
                       <div className="shrink-0 font-bold text-sm">
                         {v.ciclo ? (
-                          <span className="text-rose-400">#CICLO!</span>
+                          <span className="text-[#843F3A]">#CICLO!</span>
                         ) : v.erro || v.valor === null ? (
-                          <span className="text-rose-400">#ERRO!</span>
+                          <span className="text-[#843F3A]">#ERRO!</span>
                         ) : (
-                          <span className="text-emerald-400">
+                          <span className="text-[#547C55]">
                             {formatCalculatedNumber(
                               v.valor,
                               v.chaveNormalizada.startsWith('mod_')
@@ -1477,20 +1477,20 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
   // (Ao clicar no nome da nota ou em "Abrir Nota", abre a tela igual à Ficha)
   // =========================================================================
   return (
-    <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-[#181922]">
+    <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-[#211E18]">
       {/* Cabeçalho limpo da aba Notas */}
-      <div className="p-3 bg-[#1c1e29] border-b border-zinc-800 space-y-2.5">
+      <div className="p-3 bg-[#2C281F] border-b border-[#373126] space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <Lock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <h3 className="text-xs font-bold text-white truncate">
+              <Lock className="w-3.5 h-3.5 text-[#547C55] shrink-0" />
+              <h3 className="text-xs font-bold text-[#E8E1D2] truncate">
                 Minhas Pastas & Notas
               </h3>
             </div>
             <p
               data-testid="private-notes-badge"
-              className="text-[11px] text-zinc-400 truncate mt-0.5"
+              className="text-[11px] text-[#989080] truncate mt-0.5"
             >
               Particular ({nomeCriador}) · Só você vê o que criou
             </p>
@@ -1499,7 +1499,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
           <button
             type="button"
             onClick={handleResetTemplate}
-            className="p-1.5 rounded-lg bg-[#14151c] border border-zinc-800 text-zinc-400 hover:text-amber-300 cursor-pointer shrink-0"
+            className="p-1.5 rounded-lg bg-[#100F0D] border border-[#373126] text-[#989080] hover:text-[#E3CB80] hover:border-[#C4A657]/50 cursor-pointer shrink-0"
             title="Restaurar pastas e notas de exemplo padrão"
           >
             <RotateCcw className="w-3.5 h-3.5" />
@@ -1512,7 +1512,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
             type="button"
             data-testid="btn-new-private-note"
             onClick={openCreateNoteForm}
-            className="py-2 px-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow transition-colors cursor-pointer"
+            className="py-2 px-3 rounded-xl bg-[#C4A657] hover:bg-[#E3CB80] text-[#100F0D] text-xs font-bold flex items-center justify-center gap-1.5 shadow transition-colors cursor-pointer"
           >
             <FilePlus className="w-3.5 h-3.5" />
             <span>+ Nova Nota</span>
@@ -1525,7 +1525,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
               setIsCreatingFolder((prev) => !prev);
               setIsCreatingNote(false);
             }}
-            className="py-2 px-3 rounded-xl bg-[#252836] hover:bg-zinc-700 border border-zinc-700 text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            className="py-2 px-3 rounded-xl bg-[#211E18] hover:bg-[#373126] border border-[#373126] text-[#E3CB80] text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
             <FolderPlus className="w-3.5 h-3.5" />
             <span>+ Nova Pasta</span>
@@ -1536,9 +1536,9 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
         {isCreatingNote && (
           <form
             onSubmit={handleCreateNoteSubmit}
-            className="bg-[#14151c] border border-violet-500/50 rounded-xl p-2.5 space-y-2"
+            className="bg-[#100F0D] border border-[#C4A657]/50 rounded-xl p-2.5 space-y-2"
           >
-            <div className="text-[11px] font-bold text-violet-300">
+            <div className="text-[11px] font-bold text-[#E3CB80]">
               Criar Nova Nota Particular
             </div>
             <input
@@ -1548,14 +1548,14 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
               value={newNoteTitle}
               onChange={(e) => setNewNoteTitle(e.target.value)}
               autoFocus
-              className="w-full bg-[#1e202b] border border-zinc-700 focus:border-violet-500 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none"
+              className="w-full bg-[#2C281F] border border-[#373126] focus:border-[#C4A657] rounded-lg px-2.5 py-1.5 text-xs text-[#E8E1D2] placeholder-[#989080] focus:outline-none"
             />
             <div className="flex items-center gap-1.5">
               <select
                 aria-label="Escolher pasta da nova nota"
                 value={newNoteFolderId}
                 onChange={(e) => setNewNoteFolderId(e.target.value)}
-                className="flex-1 bg-[#1e202b] border border-zinc-700 rounded-lg px-2 py-1.5 text-xs text-zinc-200 focus:outline-none"
+                className="flex-1 bg-[#2C281F] border border-[#373126] rounded-lg px-2 py-1.5 text-xs text-[#E8E1D2] focus:outline-none focus:border-[#C4A657]"
               >
                 <option value="">Sem Pasta</option>
                 {privateFolders.map((f) => (
@@ -1566,14 +1566,14 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
               </select>
               <button
                 type="submit"
-                className="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold cursor-pointer shrink-0"
+                className="px-3 py-1.5 rounded-lg bg-[#C4A657] hover:bg-[#E3CB80] text-[#100F0D] text-xs font-bold cursor-pointer shrink-0"
               >
                 Criar e Abrir
               </button>
               <button
                 type="button"
                 onClick={() => setIsCreatingNote(false)}
-                className="p-1.5 text-zinc-400 hover:text-white cursor-pointer"
+                className="p-1.5 text-[#989080] hover:text-[#E8E1D2] cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1585,9 +1585,9 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
         {isCreatingFolder && (
           <form
             onSubmit={handleCreateFolderSubmit}
-            className="bg-[#14151c] border border-amber-500/50 rounded-xl p-2.5 space-y-2"
+            className="bg-[#100F0D] border border-[#C4A657]/50 rounded-xl p-2.5 space-y-2"
           >
-            <div className="text-[11px] font-bold text-amber-300">
+            <div className="text-[11px] font-bold text-[#E3CB80]">
               Criar Nova Pasta Particular
             </div>
             <div className="flex items-center gap-1.5">
@@ -1598,18 +1598,18 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                 value={newFolderName}
                 onChange={(e) => setNewFolderName(e.target.value)}
                 autoFocus
-                className="flex-1 bg-[#1e202b] border border-zinc-700 focus:border-amber-500 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                className="flex-1 bg-[#2C281F] border border-[#373126] focus:border-[#C4A657] rounded-lg px-2.5 py-1.5 text-xs text-[#E8E1D2] placeholder-[#989080] focus:outline-none"
               />
               <button
                 type="submit"
-                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold cursor-pointer shrink-0"
+                className="px-3 py-1.5 rounded-lg bg-[#C4A657] hover:bg-[#E3CB80] text-[#100F0D] text-xs font-bold cursor-pointer shrink-0"
               >
                 Criar
               </button>
               <button
                 type="button"
                 onClick={() => setIsCreatingFolder(false)}
-                className="p-1.5 text-zinc-400 hover:text-white cursor-pointer"
+                className="p-1.5 text-[#989080] hover:text-[#E8E1D2] cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1624,8 +1624,8 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
             onClick={() => setSelectedFolderFilter('todas')}
             className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer ${
               effectiveFolderFilter === 'todas'
-                ? 'bg-violet-600 text-white'
-                : 'bg-[#14151c] text-zinc-300 hover:text-white border border-zinc-800'
+                ? 'bg-[#C4A657] text-[#100F0D] font-bold'
+                : 'bg-[#100F0D] text-[#989080] hover:text-[#E8E1D2] border border-[#373126]'
             }`}
           >
             Todas ({privateNotes.length})
@@ -1641,11 +1641,11 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                 key={folder.id}
                 className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 ${
                   isSelected
-                    ? 'bg-violet-600 text-white'
-                    : 'bg-[#14151c] text-zinc-300 hover:text-white border border-zinc-800'
+                    ? 'bg-[#C4A657] text-[#100F0D] font-bold'
+                    : 'bg-[#100F0D] text-[#989080] hover:text-[#E8E1D2] border border-[#373126]'
                 }`}
               >
-                <Folder className="w-3 h-3 text-amber-400 shrink-0" />
+                <Folder className={`w-3 h-3 shrink-0 ${isSelected ? 'text-[#100F0D]' : 'text-[#C4A657]'}`} />
                 {isRenamingThis ? (
                   <input
                     type="text"
@@ -1665,7 +1665,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                       }
                     }}
                     autoFocus
-                    className="w-24 bg-zinc-900 border border-amber-400 rounded px-1 py-0.2 text-xs text-white focus:outline-none"
+                    className="w-24 bg-[#100F0D] border border-[#E3CB80] rounded px-1 py-0.2 text-xs text-[#E8E1D2] focus:outline-none"
                   />
                 ) : (
                   <button
@@ -1689,7 +1689,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                         setRenamingFolderId(folder.id);
                         setRenameFolderInput(folder.nome);
                       }}
-                      className="text-violet-200 hover:text-white ml-0.5 cursor-pointer"
+                      className="text-[#100F0D]/80 hover:text-[#100F0D] ml-0.5 cursor-pointer"
                       title="Renomear pasta"
                     >
                       <Edit3 className="w-3 h-3" />
@@ -1697,7 +1697,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                     <button
                       type="button"
                       onClick={() => handleDeleteFolder(folder.id)}
-                      className="text-violet-200 hover:text-rose-300 cursor-pointer"
+                      className="text-[#100F0D]/80 hover:text-[#843F3A] cursor-pointer"
                       title={`Excluir pasta ${folder.nome}`}
                     >
                       <Trash2 className="w-3 h-3" />
@@ -1714,8 +1714,8 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
               onClick={() => setSelectedFolderFilter('sem-pasta')}
               className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer ${
                 effectiveFolderFilter === 'sem-pasta'
-                  ? 'bg-violet-600 text-white'
-                  : 'bg-[#14151c] text-zinc-400 hover:text-white border border-zinc-800'
+                  ? 'bg-[#C4A657] text-[#100F0D] font-bold'
+                  : 'bg-[#100F0D] text-[#989080] hover:text-[#E8E1D2] border border-[#373126]'
               }`}
             >
               Sem Pasta ({unfiledCount})
@@ -1727,15 +1727,15 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
       {/* LISTA DE NOTAS (CARDS IGUAIS AOS DA ABA DE FICHAS) */}
       <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
         {visibleNotesInFolder.length === 0 ? (
-          <div className="text-center py-10 px-4 bg-[#14151c] rounded-xl border border-zinc-800/80 space-y-2">
-            <Folder className="w-7 h-7 text-amber-400/60 mx-auto" />
-            <div className="text-xs text-zinc-400">
+          <div className="text-center py-10 px-4 bg-[#100F0D] rounded-xl border border-[#373126] space-y-2">
+            <Folder className="w-7 h-7 text-[#C4A657]/60 mx-auto" />
+            <div className="text-xs text-[#989080]">
               Nenhuma nota nesta pasta ainda.
             </div>
             <button
               type="button"
               onClick={openCreateNoteForm}
-              className="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-1.5 rounded-lg bg-[#C4A657] hover:bg-[#E3CB80] text-[#100F0D] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <FilePlus className="w-3.5 h-3.5" /> Criar Nota Aqui
             </button>
@@ -1754,12 +1754,12 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                   }
                 }}
                 data-testid={`note-card-${note.id}`}
-                className="bg-[#20222e] hover:bg-[#262938] border border-zinc-800 hover:border-violet-500/60 rounded-xl p-3 space-y-2 transition-all cursor-pointer group"
+                className="bg-[#2C281F] hover:bg-[#373126]/80 border border-[#373126] hover:border-[#C4A657]/60 rounded-xl p-3 space-y-2 transition-all cursor-pointer group"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <div className="w-10 h-10 rounded-xl bg-violet-600/20 border border-violet-500/40 flex items-center justify-center shrink-0 group-hover:bg-violet-600/30 transition-colors">
-                      <FileText className="w-5 h-5 text-violet-300" />
+                    <div className="w-10 h-10 rounded-xl bg-[#C4A657]/15 border border-[#C4A657]/40 flex items-center justify-center shrink-0 group-hover:bg-[#C4A657]/25 transition-colors">
+                      <FileText className="w-5 h-5 text-[#E3CB80]" />
                     </div>
 
                     <div className="min-w-0 flex-1">
@@ -1782,7 +1782,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                               }
                             }}
                             autoFocus
-                            className="w-full bg-[#14151c] border border-violet-500 rounded px-2 py-0.5 text-xs text-white focus:outline-none"
+                            className="w-full bg-[#100F0D] border border-[#C4A657] rounded px-2 py-0.5 text-xs text-[#E8E1D2] focus:outline-none"
                           />
                           <button
                             type="button"
@@ -1792,14 +1792,14 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                               }
                               setRenamingNoteId(null);
                             }}
-                            className="p-1 rounded bg-emerald-600 text-white cursor-pointer"
+                            className="p-1 rounded bg-[#547C55] text-[#E8E1D2] cursor-pointer"
                           >
                             <Check className="w-3 h-3" />
                           </button>
                         </div>
                       ) : (
                         <div className="flex items-center gap-1">
-                          <span className="text-sm font-bold text-white truncate">
+                          <span className="text-sm font-bold text-[#E8E1D2] truncate">
                             {note.titulo}
                           </span>
                           <button
@@ -1809,7 +1809,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                               setRenamingNoteId(note.id);
                               setRenameTitleInput(note.titulo);
                             }}
-                            className="p-1 text-zinc-400 hover:text-white cursor-pointer"
+                            className="p-1 text-[#989080] hover:text-[#E3CB80] cursor-pointer"
                             title="Renomear nota"
                           >
                             <Edit3 className="w-3 h-3" />
@@ -1817,7 +1817,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                         </div>
                       )}
 
-                      <div className="text-[11px] text-zinc-400 truncate">
+                      <div className="text-[11px] text-[#989080] truncate">
                         {folderObj ? `Pasta: ${folderObj.nome}` : 'Sem Pasta'}
                       </div>
                     </div>
@@ -1831,7 +1831,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                     <button
                       type="button"
                       onClick={() => setOpenedNoteModalId(note.id)}
-                      className="px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white flex items-center gap-1 cursor-pointer"
+                      className="px-2.5 py-1.5 rounded-lg bg-[#C4A657] hover:bg-[#E3CB80] text-xs font-bold text-[#100F0D] flex items-center gap-1 cursor-pointer"
                     >
                       <span>Abrir Nota</span>
                       <ChevronRight className="w-3.5 h-3.5" />
@@ -1841,7 +1841,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                       <button
                         type="button"
                         onClick={() => handleDeleteNote(note.id)}
-                        className="p-1.5 rounded-lg bg-zinc-800 hover:bg-rose-900/60 text-zinc-400 hover:text-rose-300 cursor-pointer"
+                        className="p-1.5 rounded-lg bg-[#211E18] border border-[#373126] hover:bg-[#843F3A] hover:border-[#843F3A] text-[#989080] hover:text-[#E8E1D2] cursor-pointer"
                         title={`Apagar nota ${note.titulo}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -1851,7 +1851,7 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                 </div>
 
                 {/* Linha de resumo discreta e seletor de pasta */}
-                <div className="flex items-center justify-between gap-2 bg-[#14151c] px-2.5 py-1.5 rounded-lg border border-zinc-800/80 text-[11px] text-zinc-400">
+                <div className="flex items-center justify-between gap-2 bg-[#100F0D] px-2.5 py-1.5 rounded-lg border border-[#373126] text-[11px] text-[#989080]">
                   <span className="truncate">{getNoteSummaryLine(note.conteudo)}</span>
                 </div>
               </div>

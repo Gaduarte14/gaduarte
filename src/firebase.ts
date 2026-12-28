@@ -533,6 +533,210 @@ export function subscribeToRoomLiveTokens(
   };
 }
 
+// ============================================================================
+// PRESENÇA ONLINE DE JOGADORES NA SALA (sem expor e-mails)
+// 1. Primário: Firebase Realtime Database (/presence/{salaId}/{sessionId})
+// 2. Fallback automático: Firestore leve (campaigns/__presence_{salaId})
+// ============================================================================
+export interface RoomPresencePayload {
+  sessionId: string;
+  nome: string;
+  papel: 'mestre' | 'jogador';
+  fichaAtivaId?: string | null;
+  lastSeen: number;
+}
+
+const presenceDocOwnerByRoom = new Map<string, string>();
+const registeredPresenceDisconnectKeys = new Set<string>();
+
+function getFirestorePresenceDocId(roomCode: string): string {
+  return `__presence_${sanitizeRoomKey(roomCode)}`;
+}
+
+function publishFirestoreRoomPresence(
+  roomCode: string,
+  presence: RoomPresencePayload
+): void {
+  const currentUser = auth.currentUser;
+  if (!currentUser || !roomCode || !presence.sessionId) return;
+
+  const safeRoom = sanitizeRoomKey(roomCode);
+  const presenceRef = doc(db, 'campaigns', getFirestorePresenceDocId(roomCode));
+  const ownerId = presenceDocOwnerByRoom.get(safeRoom) || currentUser.uid;
+  const payload = sanitizeForFirestore({
+    ownerId,
+    kind: 'room_presence',
+    updatedAt: Date.now(),
+    players: {
+      [presence.sessionId]: presence,
+    },
+  });
+
+  setDoc(presenceRef, payload, { merge: true }).catch(() => {
+    getDoc(presenceRef)
+      .then((snap) => {
+        if (snap.exists()) {
+          const existingOwner = snap.data()?.ownerId;
+          if (typeof existingOwner === 'string' && existingOwner && existingOwner !== ownerId) {
+            presenceDocOwnerByRoom.set(safeRoom, existingOwner);
+            setDoc(
+              presenceRef,
+              sanitizeForFirestore({ ...payload, ownerId: existingOwner }),
+              { merge: true }
+            ).catch(() => {});
+          }
+        }
+      })
+      .catch(() => {});
+  });
+}
+
+function clearFirestoreRoomPresence(roomCode: string, sessionId: string): void {
+  const currentUser = auth.currentUser;
+  if (!currentUser || !roomCode || !sessionId) return;
+
+  const safeRoom = sanitizeRoomKey(roomCode);
+  const presenceRef = doc(db, 'campaigns', getFirestorePresenceDocId(roomCode));
+  const ownerId = presenceDocOwnerByRoom.get(safeRoom) || currentUser.uid;
+  const payload = {
+    ownerId,
+    kind: 'room_presence',
+    updatedAt: Date.now(),
+    players: {
+      [sessionId]: null,
+    },
+  };
+  setDoc(presenceRef, payload, { merge: true }).catch(() => {});
+}
+
+export function publishRoomPresence(
+  roomCode: string,
+  presence: RoomPresencePayload
+): void {
+  if (!auth.currentUser || !roomCode || !presence.sessionId) return;
+
+  if (rtdb && !rtdbWriteDenied) {
+    const safeRoom = sanitizeRoomKey(roomCode);
+    const safeSess = sanitizeRoomKey(presence.sessionId);
+    const path = `presence/${safeRoom}/${safeSess}`;
+    const pRef = ref(rtdb, path);
+
+    if (!registeredPresenceDisconnectKeys.has(path)) {
+      registeredPresenceDisconnectKeys.add(path);
+      onDisconnect(pRef)
+        .remove()
+        .catch(() => {
+          registeredPresenceDisconnectKeys.delete(path);
+        });
+    }
+
+    set(pRef, presence).catch(() => {
+      publishFirestoreRoomPresence(roomCode, presence);
+    });
+  }
+
+  publishFirestoreRoomPresence(roomCode, presence);
+}
+
+export function clearRoomPresence(roomCode: string, sessionId: string): void {
+  if (!auth.currentUser || !roomCode || !sessionId) return;
+
+  if (rtdb && !rtdbWriteDenied) {
+    const safeRoom = sanitizeRoomKey(roomCode);
+    const safeSess = sanitizeRoomKey(sessionId);
+    const path = `presence/${safeRoom}/${safeSess}`;
+    const pRef = ref(rtdb, path);
+    if (registeredPresenceDisconnectKeys.has(path)) {
+      registeredPresenceDisconnectKeys.delete(path);
+      onDisconnect(pRef)
+        .cancel()
+        .catch(() => {});
+    }
+    remove(pRef).catch(() => {});
+  }
+
+  clearFirestoreRoomPresence(roomCode, sessionId);
+}
+
+export function subscribeToRoomPresence(
+  roomCode: string,
+  onUpdate: (players: Record<string, RoomPresencePayload>) => void
+): () => void {
+  if (!auth.currentUser || !roomCode) return () => {};
+  const safeRoom = sanitizeRoomKey(roomCode);
+  const combined: Record<string, RoomPresencePayload> = {};
+  const unsubs: Array<() => void> = [];
+
+  const emit = () => onUpdate({ ...combined });
+
+  if (rtdb && !rtdbWriteDenied) {
+    const roomPresenceRef = ref(rtdb, `presence/${safeRoom}`);
+    const handleSnap = (snap: { key: string | null; val: () => unknown }) => {
+      const val = snap.val() as RoomPresencePayload | null;
+      const key = val?.sessionId || snap.key;
+      if (!key) return;
+      if (!val) {
+        delete combined[key];
+      } else {
+        combined[key] = val;
+      }
+      emit();
+    };
+    unsubs.push(
+      onChildAdded(roomPresenceRef, handleSnap, () => {}),
+      onChildChanged(roomPresenceRef, handleSnap, () => {}),
+      onChildRemoved(
+        roomPresenceRef,
+        (snap) => {
+          const val = snap.val() as RoomPresencePayload | null;
+          const key = val?.sessionId || snap.key;
+          if (key) {
+            delete combined[key];
+            emit();
+          }
+        },
+        () => {}
+      )
+    );
+  }
+
+  const presenceDocRef = doc(db, 'campaigns', getFirestorePresenceDocId(roomCode));
+  const unsubFs = onSnapshot(
+    presenceDocRef,
+    (snap) => {
+      if (!snap.exists()) return;
+      const data = snap.data();
+      if (typeof data.ownerId === 'string' && data.ownerId) {
+        presenceDocOwnerByRoom.set(safeRoom, data.ownerId);
+      }
+      const players = (data.players || {}) as Record<string, RoomPresencePayload | null>;
+      for (const [sid, p] of Object.entries(players)) {
+        if (p && p.sessionId) {
+          const existing = combined[sid];
+          if (!existing || p.lastSeen >= existing.lastSeen) {
+            combined[sid] = p;
+          }
+        } else {
+          delete combined[sid];
+        }
+      }
+      emit();
+    },
+    () => {}
+  );
+  unsubs.push(unsubFs);
+
+  return () => {
+    for (const fn of unsubs) {
+      try {
+        fn();
+      } catch {
+        // ignore
+      }
+    }
+  };
+}
+
 // Validate connection to Firestore non-destructively on boot
 async function verifyFirestoreConnection() {
   try {

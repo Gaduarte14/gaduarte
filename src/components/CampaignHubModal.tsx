@@ -63,9 +63,9 @@ interface CampaignHubModalProps {
 }
 
 const PRESET_AVATARS = [
-  { label: 'Mago Arcano', url: SVG_TOKEN_ELARA, color: '#8b5cf6' },
-  { label: 'Paladino / Guerreiro', url: SVG_TOKEN_THORIN, color: '#f59e0b' },
-  { label: 'Criatura / Goblin', url: SVG_TOKEN_GOBLIN, color: '#ef4444' },
+  { label: 'Mago Arcano', url: SVG_TOKEN_ELARA, color: '#C4A657' },
+  { label: 'Paladino / Guerreiro', url: SVG_TOKEN_THORIN, color: '#547C55' },
+  { label: 'Criatura / Goblin', url: SVG_TOKEN_GOBLIN, color: '#843F3A' },
 ];
 
 export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
@@ -299,23 +299,27 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
   };
 
   const allCampaignNames = syncCampaignCharacterNames(campaign.nomesCampanha || [], campaign.fichas);
-  const coverImage = campaign.capaCampanhaUrl || SVG_CAMPAIGN_COVER;
+  const coverImage =
+    campaign.capaCampanhaUrl && campaign.capaCampanhaUrl !== SVG_CAMPAIGN_COVER
+      ? campaign.capaCampanhaUrl
+      : '/assets/rollportal-default-cover.webp';
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#0d0e13]/95 overflow-y-auto flex items-start justify-center p-4 md:p-6 text-zinc-100"
+      className="fixed inset-0 z-50 bg-[#100F0D]/95 overflow-y-auto flex items-start justify-center p-4 md:p-6 text-[#E8E1D2] rp-scroll"
       role="dialog"
       aria-label="Central da Campanha e Criador Rápido de Fichas"
     >
-      <div className="w-full max-w-7xl bg-[#181920] border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden my-auto">
+      <div className="w-full max-w-7xl bg-[#161410] border border-[#373126] rounded-2xl shadow-[0_24px_64px_rgba(0,0,0,0.75)] overflow-hidden my-auto">
         {/* Campaign Cover Photo Banner + Editable Campaign Name */}
-        <div className="relative h-48 md:h-56 w-full overflow-hidden border-b border-zinc-800">
+        <div className="relative h-52 md:h-60 w-full overflow-hidden border-b border-[#373126]">
           <img
             src={coverImage}
             alt={campaign.nomeCampanha}
+            referrerPolicy="no-referrer"
             className="w-full h-full object-cover"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#14151c] via-[#14151c]/65 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#100F0D] via-[#100F0D]/70 to-[#100F0D]/25" />
 
           {/* Top-Left Back to Rooms Button */}
           {onBackToRooms && (
@@ -324,10 +328,10 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
                 type="button"
                 data-testid="back-to-rooms-btn"
                 onClick={onBackToRooms}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/75 hover:bg-violet-600 text-xs font-semibold text-white border border-zinc-700 transition-colors cursor-pointer shadow-lg"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#100F0D]/80 hover:bg-[#2C281F] text-xs font-semibold text-[#E8E1D2] border border-[#373126] hover:border-[#C4A657] transition-colors cursor-pointer shadow-lg whitespace-nowrap"
                 title="Voltar para a tela inicial de Salas (Mestre / Jogador)"
               >
-                <ArrowLeft className="w-3.5 h-3.5 text-violet-300" />
+                <ArrowLeft className="w-3.5 h-3.5 text-[#C4A657]" />
                 <span>Voltar às salas</span>
               </button>
             </div>
@@ -336,8 +340,8 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
           {/* Top-Right Cover Photo Upload Button */}
           <div className="absolute top-4 right-5 flex items-center gap-2">
             {userRole === 'mestre' && (
-              <label className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/70 hover:bg-violet-600 text-xs font-semibold text-white border border-zinc-700 transition-colors cursor-pointer shadow-lg">
-                <ImageIcon className="w-3.5 h-3.5 text-violet-300" />
+              <label className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#100F0D]/80 hover:bg-[#2C281F] text-xs font-semibold text-[#E8E1D2] border border-[#373126] hover:border-[#C4A657] transition-colors cursor-pointer shadow-lg whitespace-nowrap">
+                <ImageIcon className="w-3.5 h-3.5 text-[#C4A657]" />
                 Trocar Foto de Capa da Campanha
                 <input
                   type="file"
@@ -355,9 +359,9 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
               <div className="flex flex-wrap items-center gap-2 mb-1">
                 <div
                   data-testid="hub-room-code-badge"
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#14151b]/95 border border-violet-500/60 text-xs font-mono font-bold text-violet-200 shadow-lg"
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#211E18]/95 border border-[#C4A657]/55 text-xs font-mono font-bold text-[#E3CB80] shadow-lg"
                 >
-                  <KeyRound className="w-3.5 h-3.5 text-violet-400" />
+                  <KeyRound className="w-3.5 h-3.5 text-[#C4A657]" />
                   <span>CÓDIGO DA SALA: {campaign.codigoSala}</span>
                 </div>
                 <button
@@ -365,7 +369,11 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
                   data-testid="hub-copy-room-code-btn"
                   onClick={handleCopyHubRoomCode}
                   title="Copiar código exclusivo desta sala para enviar aos jogadores"
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white shadow transition-colors cursor-pointer"
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold shadow transition-colors cursor-pointer whitespace-nowrap ${
+                    copiedRoomCode
+                      ? 'bg-[#547C55] text-[#E8E1D2] border border-[#547C55]'
+                      : 'bg-[#C4A657] hover:bg-[#E3CB80] text-[#100F0D]'
+                  }`}
                 >
                   <Copy className="w-3.5 h-3.5" />
                   <span>{copiedRoomCode ? '✓ Código Copiado!' : 'Copiar Código'}</span>
@@ -379,17 +387,17 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
                   value={campaign.nomeCampanha}
                   onChange={(e) => onUpdateCampaignMeta(e.target.value, campaign.capaCampanhaUrl)}
                   placeholder="Digite o nome da campanha..."
-                  className="w-full text-xl md:text-2xl font-bold tracking-tight text-white bg-transparent border-b border-transparent hover:border-zinc-500 focus:border-violet-400 focus:outline-none"
+                  className="w-full text-xl md:text-2xl font-bold tracking-tight text-[#E8E1D2] bg-transparent border-b border-transparent hover:border-[#373126] focus:border-[#E3CB80] focus:outline-none"
                   style={{ fontFamily: 'Cinzel, serif' }}
                 />
-                {userRole === 'mestre' && <Edit3 className="w-4 h-4 text-zinc-400 shrink-0" />}
+                {userRole === 'mestre' && <Edit3 className="w-4 h-4 text-[#989080] shrink-0" />}
               </div>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               {/* Player Name & Fixed Room Role Badge (Creator = Mestre, Joined via Code = Jogador) */}
-              <div className="flex items-center gap-2 bg-[#14151b]/95 border border-zinc-700/80 rounded-xl px-3 py-1.5">
-                <label htmlFor="hub-user-name" className="text-xs text-zinc-400">
+              <div className="flex items-center gap-2 bg-[#211E18]/95 border border-[#373126] rounded-lg px-3 py-1.5">
+                <label htmlFor="hub-user-name" className="text-xs text-[#989080] whitespace-nowrap">
                   Seu Nome:
                 </label>
                 <input
@@ -397,69 +405,71 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
                   type="text"
                   value={userName}
                   onChange={(e) => onChangeUserName(e.target.value)}
-                  className="bg-transparent text-xs font-medium text-white focus:outline-none w-28 border-b border-zinc-700 focus:border-violet-400"
+                  className="bg-transparent text-xs font-medium text-[#E8E1D2] focus:outline-none w-28 border-b border-[#373126] focus:border-[#E3CB80]"
                 />
                 <span
                   data-testid="hub-fixed-role-badge"
-                  className={`px-2.5 py-1 text-xs font-bold rounded-lg whitespace-nowrap ml-1 ${
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap ml-1 border ${
                     userRole === 'mestre'
-                      ? 'bg-violet-600/30 border border-violet-500/60 text-violet-200'
-                      : 'bg-emerald-600/30 border border-emerald-500/60 text-emerald-200'
+                      ? 'bg-[#C4A657]/15 border-[#C4A657]/55 text-[#E3CB80]'
+                      : 'bg-[#547C55]/20 border-[#547C55]/60 text-[#C5E2C6]'
                   }`}
                 >
                   {userRole === 'mestre' ? '👑 Mestre (Criador da Sala)' : '🛡️ Jogador'}
                 </span>
               </div>
 
-              {userRole === 'mestre' && (
-                <>
-                  <button
-                    type="button"
-                    onClick={handleExportJson}
-                    className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-200 bg-[#14151b]/95 hover:bg-zinc-800 border border-zinc-700 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
-                    title="Exportar backup JSON para salvar ou hospedar no GitHub"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    Exportar JSON
-                  </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {userRole === 'mestre' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleExportJson}
+                      className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#E8E1D2] bg-[#211E18]/95 hover:bg-[#2C281F] border border-[#373126] hover:border-[#C4A657]/60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                      title="Exportar backup JSON para salvar ou hospedar no GitHub"
+                    >
+                      <Download className="w-3.5 h-3.5 text-[#C4A657]" />
+                      Exportar JSON
+                    </button>
 
-                  <label className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-200 bg-[#14151b]/95 hover:bg-zinc-800 border border-zinc-700 rounded-xl transition-colors cursor-pointer whitespace-nowrap">
-                    <Upload className="w-3.5 h-3.5" />
-                    Importar JSON
-                    <input type="file" accept=".json" onChange={handleImportFile} className="hidden" />
-                  </label>
-                </>
-              )}
+                    <label className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#E8E1D2] bg-[#211E18]/95 hover:bg-[#2C281F] border border-[#373126] hover:border-[#C4A657]/60 rounded-lg transition-colors cursor-pointer whitespace-nowrap">
+                      <Upload className="w-3.5 h-3.5 text-[#C4A657]" />
+                      Importar JSON
+                      <input type="file" accept=".json" onChange={handleImportFile} className="hidden" />
+                    </label>
+                  </>
+                )}
 
-              <button
-                type="button"
-                data-start="true"
-                onClick={onEnterTabletop}
-                className="flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-violet-600 hover:bg-violet-500 rounded-xl shadow-lg transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <Play className="w-4 h-4 fill-current" />
-                Entrar na Mesa Tática
-              </button>
+                <button
+                  type="button"
+                  data-start="true"
+                  onClick={onEnterTabletop}
+                  className="flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-[#100F0D] bg-[#C4A657] hover:bg-[#E3CB80] rounded-lg shadow-lg transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  Entrar na Mesa Tática
+                </button>
+              </div>
             </div>
           </div>
         </div>
 
         {/* Main 3-Column Content Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 p-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 p-6 bg-[#100F0D]/60">
           {/* Left Column (4 cols): Quick Character Creator */}
-          <div className="lg:col-span-4 bg-[#14151b] border border-zinc-800/90 rounded-xl p-5 flex flex-col justify-between">
+          <div className="lg:col-span-4 bg-[#211E18] border border-[#373126] rounded-xl p-5 flex flex-col justify-between">
             <div>
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-base font-semibold text-white flex items-center gap-2">
-                  <UserPlus className="w-4 h-4 text-violet-400" />
-                  Criar Ficha Rápida (D&D 5e)
+              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4 pb-3 border-b border-[#373126]">
+                <h2 className="font-display text-base font-semibold text-[#E8E1D2] flex items-center gap-2">
+                  <UserPlus className="w-4 h-4 text-[#C4A657] shrink-0" />
+                  <span>Criar Ficha Rápida (D&D 5e)</span>
                 </h2>
-                <span className="text-xs text-zinc-400">Sincroniza na Mesa</span>
+                <span className="text-xs text-[#989080]">Sincroniza na Mesa</span>
               </div>
 
               <form onSubmit={handleQuickCreateSubmit} className="space-y-3.5">
                 <div>
-                  <label htmlFor="quick-char-name" className="block text-xs font-medium text-zinc-300 mb-1">
+                  <label htmlFor="quick-char-name" className="block text-xs font-medium text-[#E8E1D2] mb-1">
                     Nome do Personagem *
                   </label>
                   <input
@@ -471,14 +481,18 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
                       setNomePersonagem(e.target.value);
                       if (formError) setFormError('');
                     }}
-                    className="w-full px-3 py-2 text-sm bg-[#20222b] border border-zinc-700 rounded-lg text-white placeholder-zinc-500 focus:outline-none focus:border-violet-500"
+                    className="w-full px-3 py-2 text-sm bg-[#2C281F] border border-[#373126] rounded-lg text-[#E8E1D2] placeholder-[#989080]/70 focus:outline-none focus:border-[#E3CB80] transition-colors"
                   />
-                  {formError && <p className="text-xs text-rose-400 mt-1">{formError}</p>}
+                  {formError && (
+                    <p role="alert" className="text-xs text-[#E39A94] mt-1.5 font-medium">
+                      {formError}
+                    </p>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label htmlFor="quick-char-class" className="block text-xs font-medium text-zinc-400 mb-1">
+                    <label htmlFor="quick-char-class" className="block text-xs font-medium text-[#989080] mb-1">
                       Classe & Nível
                     </label>
                     <input
@@ -486,11 +500,11 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
                       type="text"
                       value={classeNivel}
                       onChange={(e) => setClasseNivel(e.target.value)}
-                      className="w-full px-3 py-1.5 text-xs bg-[#20222b] border border-zinc-700 rounded-lg text-white focus:outline-none focus:border-violet-500"
+                      className="w-full px-3 py-1.5 text-xs bg-[#2C281F] border border-[#373126] rounded-lg text-[#E8E1D2] focus:outline-none focus:border-[#E3CB80] transition-colors"
                     />
                   </div>
                   <div>
-                    <label htmlFor="quick-char-race" className="block text-xs font-medium text-zinc-400 mb-1">
+                    <label htmlFor="quick-char-race" className="block text-xs font-medium text-[#989080] mb-1">
                       Raça / Origem
                     </label>
                     <input
@@ -498,14 +512,14 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
                       type="text"
                       value={raca}
                       onChange={(e) => setRaca(e.target.value)}
-                      className="w-full px-3 py-1.5 text-xs bg-[#20222b] border border-zinc-700 rounded-lg text-white focus:outline-none focus:border-violet-500"
+                      className="w-full px-3 py-1.5 text-xs bg-[#2C281F] border border-[#373126] rounded-lg text-[#E8E1D2] focus:outline-none focus:border-[#E3CB80] transition-colors"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-3 gap-2.5">
                   <div>
-                    <label htmlFor="quick-char-bg" className="block text-xs font-medium text-zinc-400 mb-1">
+                    <label htmlFor="quick-char-bg" className="block text-xs font-medium text-[#989080] mb-1">
                       Antecedente
                     </label>
                     <input
@@ -513,11 +527,11 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
                       type="text"
                       value={antecedente}
                       onChange={(e) => setAntecedente(e.target.value)}
-                      className="w-full px-2.5 py-1.5 text-xs bg-[#20222b] border border-zinc-700 rounded-lg text-white"
+                      className="w-full px-2.5 py-1.5 text-xs bg-[#2C281F] border border-[#373126] rounded-lg text-[#E8E1D2] focus:outline-none focus:border-[#E3CB80] transition-colors"
                     />
                   </div>
                   <div>
-                    <label htmlFor="quick-char-hp" className="block text-xs font-medium text-zinc-400 mb-1">
+                    <label htmlFor="quick-char-hp" className="block text-xs font-medium text-[#989080] mb-1">
                       PV Totais
                     </label>
                     <input
@@ -525,11 +539,11 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
                       type="number"
                       value={pvMaximo}
                       onChange={(e) => setPvMaximo(Number(e.target.value))}
-                      className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#20222b] border border-zinc-700 rounded-lg text-white"
+                      className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#2C281F] border border-[#373126] rounded-lg text-[#E8E1D2] focus:outline-none focus:border-[#E3CB80] transition-colors"
                     />
                   </div>
                   <div>
-                    <label htmlFor="quick-char-ac" className="block text-xs font-medium text-zinc-400 mb-1">
+                    <label htmlFor="quick-char-ac" className="block text-xs font-medium text-[#989080] mb-1">
                       CA (Armadura)
                     </label>
                     <input
@@ -537,14 +551,14 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
                       type="number"
                       value={classeArmadura}
                       onChange={(e) => setClasseArmadura(Number(e.target.value))}
-                      className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#20222b] border border-zinc-700 rounded-lg text-white"
+                      className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#2C281F] border border-[#373126] rounded-lg text-[#E8E1D2] focus:outline-none focus:border-[#E3CB80] transition-colors"
                     />
                   </div>
                 </div>
 
                 {/* 6 Core Attributes */}
                 <div>
-                  <span className="block text-xs font-medium text-zinc-400 mb-1.5">
+                  <span className="block text-xs font-medium text-[#989080] mb-1.5">
                     Atributos Base (Calcula Modificadores e {'{iniciativa}'} Automaticamente)
                   </span>
                   <div className="grid grid-cols-6 gap-1.5">
@@ -558,16 +572,16 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
                     ].map((attr) => {
                       const mod = calculateAbilityModifier(attr.val);
                       return (
-                        <div key={attr.label} className="bg-[#20222b] border border-zinc-700/80 rounded-lg p-1.5 text-center">
-                          <div className="text-[10px] font-bold text-zinc-400">{attr.label}</div>
+                        <div key={attr.label} className="bg-[#2C281F] border border-[#373126] rounded-lg p-1.5 text-center">
+                          <div className="text-[10px] font-bold text-[#989080]">{attr.label}</div>
                           <input
                             type="number"
                             aria-label={`Atributo ${attr.label}`}
                             value={attr.val}
                             onChange={(e) => attr.set(Number(e.target.value))}
-                            className="w-full text-center text-xs font-mono font-bold text-white bg-transparent focus:outline-none my-0.5 tabular-nums"
+                            className="w-full text-center text-xs font-mono font-bold text-[#E8E1D2] bg-transparent focus:outline-none my-0.5 tabular-nums"
                           />
-                          <div className="text-[10px] font-mono text-violet-400 tabular-nums">
+                          <div className="text-[10px] font-mono font-semibold text-[#C4A657] tabular-nums">
                             {formatModifier(mod)}
                           </div>
                         </div>
@@ -578,10 +592,10 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
 
                 {/* Avatar & Lossless Upload */}
                 <div>
-                  <span className="block text-xs font-medium text-zinc-400 mb-1.5">
+                  <span className="block text-xs font-medium text-[#989080] mb-1.5">
                     Ícone do Token / Retrato (Sem perda de qualidade)
                   </span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {PRESET_AVATARS.map((preset, idx) => (
                       <button
                         key={preset.label}
@@ -590,17 +604,17 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
                           setPresetIdx(idx);
                           setCustomAvatarUrl('');
                         }}
-                        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs transition-colors ${
+                        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs transition-colors cursor-pointer ${
                           presetIdx === idx && !customAvatarUrl
-                            ? 'border-violet-500 bg-violet-950/40 text-white'
-                            : 'border-zinc-700 bg-[#20222b] text-zinc-400 hover:text-white'
+                            ? 'border-[#E3CB80] bg-[#C4A657]/18 text-[#E8E1D2] font-medium'
+                            : 'border-[#373126] bg-[#2C281F] text-[#989080] hover:text-[#E8E1D2] hover:border-[#C4A657]/50'
                         }`}
                       >
-                        <img src={preset.url} alt={preset.label} className="w-5 h-5 rounded-full" />
-                        <span className="truncate max-w-[70px]">{preset.label.split(' ')[0]}</span>
+                        <img src={preset.url} alt={preset.label} className="w-5 h-5 rounded-full shrink-0" />
+                        <span className="whitespace-nowrap">{preset.label.split(' ')[0]}</span>
                       </button>
                     ))}
-                    <label className="px-2.5 py-1.5 rounded-lg border border-dashed border-zinc-600 hover:border-violet-400 text-xs text-zinc-300 cursor-pointer whitespace-nowrap">
+                    <label className="px-2.5 py-1.5 rounded-lg border border-dashed border-[#373126] hover:border-[#E3CB80] bg-[#2C281F]/60 text-xs text-[#E8E1D2] hover:text-[#E3CB80] cursor-pointer whitespace-nowrap transition-colors">
                       Upload PNG/SVG
                       <input type="file" accept="image/*" onChange={handleAvatarUpload} className="hidden" />
                     </label>
@@ -608,47 +622,49 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
                 </div>
 
                 {userRole === 'mestre' && (
-                  <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer pt-1">
+                  <label className="flex items-center gap-2 text-xs text-[#E8E1D2] cursor-pointer pt-1">
                     <input
                       type="checkbox"
                       checked={addTokenToMap}
                       onChange={(e) => setAddTokenToMap(e.target.checked)}
-                      className="rounded border-zinc-600 text-violet-600 focus:ring-violet-500"
+                      className="rounded border-[#373126] accent-[#C4A657]"
                     />
-                    Posicionar token automaticamente no mapa tático ativo
+                    <span>Posicionar token automaticamente no mapa tático ativo</span>
                   </label>
                 )}
 
                 <button
                   type="submit"
-                  className="w-full py-2.5 px-4 bg-violet-600 hover:bg-violet-500 text-white font-semibold text-xs rounded-lg shadow transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-2.5 px-4 bg-[#C4A657] hover:bg-[#E3CB80] text-[#100F0D] font-semibold text-xs rounded-lg shadow transition-colors flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <UserPlus className="w-4 h-4" />
-                  Criar Ficha e Adicionar à Campanha
+                  <span>Criar Ficha e Adicionar à Campanha</span>
                 </button>
               </form>
             </div>
           </div>
 
           {/* Center Column (5 cols): Saved Character Sheets List (1 Player per Sheet & Exclusive Vision/Sheet Selection) */}
-          <div className="lg:col-span-5 bg-[#14151b] border border-zinc-800/90 rounded-xl p-5 flex flex-col">
-            <div className="flex items-center justify-between mb-2">
-              <h2 className="text-base font-semibold text-white flex items-center gap-2">
-                <BookOpen className="w-4 h-4 text-violet-400" />
-                Fichas de Personagens Salvas (
-                {
-                  campaign.fichas.filter(
-                    (f) => !f.ehMestreOculto || userRole === 'mestre'
-                  ).length
-                }
-                )
+          <div className="lg:col-span-5 bg-[#211E18] border border-[#373126] rounded-xl p-5 flex flex-col">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 mb-2 pb-3 border-b border-[#373126]">
+              <h2 className="font-display text-base font-semibold text-[#E8E1D2] flex items-center gap-2">
+                <BookOpen className="w-4 h-4 text-[#C4A657] shrink-0" />
+                <span>
+                  Fichas de Personagens Salvas (
+                  {
+                    campaign.fichas.filter(
+                      (f) => !f.ehMestreOculto || userRole === 'mestre'
+                    ).length
+                  }
+                  )
+                </span>
               </h2>
-              <span className="text-xs text-violet-300 font-medium">
+              <span className="text-xs text-[#C4A657] font-medium">
                 1 Jogador por Ficha · Define seu Token
               </span>
             </div>
 
-            <p className="text-xs text-zinc-400 mb-3">
+            <p className="text-xs text-[#989080] mb-3">
               {userRole === 'mestre'
                 ? 'Como Mestre, você visualiza e gerencia todas as fichas da mesa.'
                 : 'Selecione sua ficha abaixo. Ela define seu token e visão na mesa, e você verá exclusivamente a ficha selecionada.'}
@@ -657,13 +673,13 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
             {sheetClaimError && (
               <div
                 role="alert"
-                className="mb-3 px-3 py-2 rounded-xl bg-rose-950/60 border border-rose-500/50 text-xs text-rose-200 font-medium"
+                className="mb-3 px-3 py-2 rounded-lg bg-[#843F3A]/25 border border-[#843F3A] text-xs text-[#F2D2CF] font-medium"
               >
                 {sheetClaimError}
               </div>
             )}
 
-            <div className="space-y-3 overflow-y-auto max-h-[420px] pr-1">
+            <div className="space-y-3 overflow-y-auto max-h-[420px] pr-1 rp-scroll">
               {campaign.fichas
                 .filter((f) => !f.ehMestreOculto || userRole === 'mestre')
                 .map((ficha) => {
@@ -688,12 +704,12 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
                     <div
                       key={ficha.id}
                       data-testid={`saved-sheet-card-${ficha.id}`}
-                      className={`p-3.5 rounded-xl border transition-all ${
+                      className={`p-3.5 rounded-xl border transition-colors ${
                         isOccupiedByOther
-                          ? 'bg-[#171820]/70 border-rose-900/50 opacity-75'
+                          ? 'bg-[#2C281F]/45 border-[#843F3A]/60 opacity-80'
                           : isSelected
-                            ? 'bg-[#222430] border-violet-500/80'
-                            : 'bg-[#1b1c24] border-zinc-800 hover:border-zinc-700'
+                            ? 'bg-[#2C281F] border-[#C4A657]'
+                            : 'bg-[#2C281F]/55 border-[#373126] hover:border-[#C4A657]/55'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-3">
@@ -701,26 +717,26 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
                           <img
                             src={ficha.avatarUrl || SVG_TOKEN_ELARA}
                             alt={ficha.nomePersonagem}
-                            className="w-12 h-12 rounded-full object-cover border-2 shrink-0"
-                            style={{ borderColor: ficha.corToken || '#8b5cf6' }}
+                            className="w-12 h-12 rounded-full object-cover border-2 shrink-0 bg-[#100F0D]"
+                            style={{ borderColor: isSelected ? '#E3CB80' : '#C4A657' }}
                           />
                           <div className="min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <h3 className="text-sm font-bold text-white truncate">
+                              <h3 className="text-sm font-bold text-[#E8E1D2] truncate">
                                 {ficha.nomePersonagem}
                               </h3>
                               {isSelected && !isOccupiedByOther && (
-                                <span className="text-[11px] font-semibold text-emerald-300">
+                                <span className="text-[11px] font-semibold text-[#8EC08F]">
                                   · Seu Personagem Ativo
                                 </span>
                               )}
                               {ficha.ocupadoPorSessionId ? (
                                 <span
                                   data-testid={`sheet-occupancy-badge-${ficha.id}`}
-                                  className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                                  className={`text-[10px] px-1.5 py-0.5 rounded font-semibold border ${
                                     isOccupiedByOther
-                                      ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-                                      : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                      ? 'bg-[#843F3A]/25 text-[#F2D2CF] border-[#843F3A]'
+                                      : 'bg-[#547C55]/25 text-[#C5E2C6] border-[#547C55]/70'
                                   }`}
                                 >
                                   {isOccupiedByOther
@@ -731,29 +747,29 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
                                 !ficha.ehMestreOculto && (
                                   <span
                                     data-testid={`sheet-occupancy-badge-${ficha.id}`}
-                                    className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 font-mono"
+                                    className="text-[11px] font-mono text-[#8EC08F]"
                                   >
                                     Disponível (0/1)
                                   </span>
                                 )
                               )}
                             </div>
-                            <p className="text-xs text-zinc-400 truncate">
+                            <p className="text-xs text-[#989080] truncate mt-0.5">
                               {ficha.raca} · {ficha.classeNivel} · Jogador: {ficha.nomeJogador}
                             </p>
-                            <div className="flex items-center gap-3 mt-1.5 text-xs font-mono tabular-nums text-zinc-300">
-                              <span className="flex items-center gap-1 text-emerald-400">
-                                <Heart className="w-3.5 h-3.5" />
+                            <div className="flex items-center gap-3 mt-1.5 text-xs font-mono tabular-nums text-[#989080]">
+                              <span className="flex items-center gap-1 text-[#8EC08F]">
+                                <Heart className="w-3.5 h-3.5 text-[#547C55]" />
                                 PV {ficha.pvAtual}/{ficha.pvMaximo}
                               </span>
-                              <span>·</span>
-                              <span className="flex items-center gap-1 text-sky-400">
-                                <Shield className="w-3.5 h-3.5" />
+                              <span aria-hidden="true">·</span>
+                              <span className="flex items-center gap-1 text-[#E8E1D2]">
+                                <Shield className="w-3.5 h-3.5 text-[#C4A657]" />
                                 CA {ficha.classeArmadura}
                               </span>
-                              <span>·</span>
-                              <span className="flex items-center gap-1 text-amber-400">
-                                <Sparkles className="w-3.5 h-3.5" />
+                              <span aria-hidden="true">·</span>
+                              <span className="flex items-center gap-1 text-[#E3CB80]">
+                                <Sparkles className="w-3.5 h-3.5 text-[#C4A657]" />
                                 Inic {formatModifier(initMod)}
                               </span>
                             </div>
@@ -768,12 +784,12 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
                             onClick={() => {
                               if (canSelect) onSelectSheet(ficha.id);
                             }}
-                            className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap flex items-center gap-1 ${
+                            className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap flex items-center gap-1 border ${
                               !canSelect
-                                ? 'bg-rose-950/40 text-rose-300/80 border border-rose-800/50 cursor-not-allowed'
+                                ? 'bg-[#843F3A]/20 text-[#F2D2CF]/85 border-[#843F3A]/70 cursor-not-allowed'
                                 : isSelected
-                                  ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/40 cursor-pointer'
-                                  : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200 cursor-pointer'
+                                  ? 'bg-[#547C55]/25 text-[#C5E2C6] border-[#547C55]/75 cursor-pointer'
+                                  : 'bg-[#211E18] hover:bg-[#373126] text-[#E8E1D2] border-[#373126] hover:border-[#C4A657] cursor-pointer'
                             }`}
                           >
                             {!canSelect ? (
@@ -794,7 +810,7 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
                               type="button"
                               data-testid={`open-full-sheet-btn-${ficha.id}`}
                               onClick={() => onOpenFullSheet(ficha.id)}
-                              className="p-2 rounded-lg bg-violet-600/20 hover:bg-violet-600/40 text-violet-300 border border-violet-500/30 transition-colors cursor-pointer"
+                              className="p-2 rounded-lg bg-[#C4A657]/15 hover:bg-[#C4A657]/30 text-[#E3CB80] border border-[#C4A657]/45 transition-colors cursor-pointer"
                               title="Abrir Ficha D&D 5e Completa"
                               aria-label={`Abrir ficha completa de ${ficha.nomePersonagem}`}
                             >
@@ -810,7 +826,7 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
                                 type="button"
                                 data-testid={`release-sheet-lock-btn-${ficha.id}`}
                                 onClick={() => onReleaseSheetLock(ficha.id)}
-                                className="p-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 transition-colors cursor-pointer"
+                                className="p-2 rounded-lg bg-[#C4A657]/15 hover:bg-[#C4A657]/30 text-[#E3CB80] border border-[#C4A657]/45 transition-colors cursor-pointer"
                                 title={`Liberar vaga da ficha (atualmente com ${ficha.ocupadoPorNome})`}
                                 aria-label={`Liberar ficha de ${ficha.nomePersonagem}`}
                               >
@@ -822,7 +838,7 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
                             <button
                               type="button"
                               onClick={() => onDeleteCharacter(ficha.id)}
-                              className="p-2 rounded-lg bg-zinc-800/80 hover:bg-rose-950/60 text-zinc-400 hover:text-rose-300 transition-colors cursor-pointer"
+                              className="p-2 rounded-lg bg-[#211E18] hover:bg-[#843F3A]/35 text-[#989080] hover:text-[#F2D2CF] border border-[#373126] hover:border-[#843F3A] transition-colors cursor-pointer"
                               title="Remover ficha"
                               aria-label={`Remover ficha de ${ficha.nomePersonagem}`}
                             >
@@ -838,18 +854,18 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
           </div>
 
           {/* Right Column (3 cols): Active Campaign Roster & Features Summary */}
-          <div className="lg:col-span-3 bg-[#14151b] border border-zinc-800/90 rounded-xl p-5 flex flex-col justify-between">
+          <div className="lg:col-span-3 bg-[#211E18] border border-[#373126] rounded-xl p-5 flex flex-col justify-between">
             <div>
-              <div className="flex items-center justify-between mb-3">
-                <h2 className="text-base font-semibold text-white flex items-center gap-2">
-                  <Users className="w-4 h-4 text-emerald-400" />
-                  Lista da Campanha Ativa
+              <div className="flex items-baseline justify-between gap-2 mb-3 pb-3 border-b border-[#373126]">
+                <h2 className="font-display text-base font-semibold text-[#E8E1D2] flex items-center gap-2">
+                  <Users className="w-4 h-4 text-[#547C55] shrink-0" />
+                  <span>Lista da Campanha Ativa</span>
                 </h2>
-                <span className="text-xs font-mono text-zinc-400 tabular-nums">
-                  {allCampaignNames.length} nomes
+                <span className="text-xs font-mono text-[#989080] tabular-nums whitespace-nowrap">
+                  {allCampaignNames.length} {allCampaignNames.length === 1 ? 'nome' : 'nomes'}
                 </span>
               </div>
-              <p className="text-xs text-zinc-400 mb-3">
+              <p className="text-xs text-[#989080] mb-3">
                 Todo personagem criado é incluído automaticamente na lista da campanha ativa.
               </p>
 
@@ -869,7 +885,7 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
                         setNovoNomeCampanhaRapido('');
                       }
                     }}
-                    className="flex-1 px-2.5 py-1.5 text-xs bg-[#20222b] border border-zinc-700 rounded-lg text-white focus:outline-none focus:border-violet-500"
+                    className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-[#2C281F] border border-[#373126] rounded-lg text-[#E8E1D2] placeholder-[#989080]/70 focus:outline-none focus:border-[#E3CB80] transition-colors"
                   />
                   <button
                     type="button"
@@ -879,14 +895,14 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
                         setNovoNomeCampanhaRapido('');
                       }
                     }}
-                    className="px-3 py-1.5 text-xs font-medium bg-zinc-800 hover:bg-zinc-700 text-white rounded-lg whitespace-nowrap"
+                    className="px-3 py-1.5 text-xs font-semibold bg-[#2C281F] hover:bg-[#373126] border border-[#373126] hover:border-[#C4A657] text-[#E8E1D2] rounded-lg whitespace-nowrap transition-colors cursor-pointer"
                   >
                     Incluir
                   </button>
                 </div>
               )}
 
-              <ul className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+              <ul className="space-y-1.5 max-h-52 overflow-y-auto pr-1 rp-scroll">
                 {allCampaignNames.map((nome) => {
                   const linkedSheet = campaign.fichas.find(
                     (f) => f.nomePersonagem.toLowerCase() === nome.toLowerCase()
@@ -900,18 +916,18 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
                   return (
                     <li
                       key={nome}
-                      className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#1d1f28] border border-zinc-800/80 text-xs"
+                      className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#2C281F]/80 border border-[#373126] text-xs"
                     >
                       <div className="flex items-center gap-2 truncate">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                        <span className="font-medium text-zinc-100 truncate">{nome}</span>
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#547C55] shrink-0" />
+                        <span className="font-medium text-[#E8E1D2] truncate">{nome}</span>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         {linkedSheet && canViewThisRosterSheet ? (
                           <button
                             type="button"
                             onClick={() => onOpenFullSheet(linkedSheet.id)}
-                            className="text-[11px] text-violet-400 hover:underline cursor-pointer"
+                            className="text-[11px] font-medium text-[#C4A657] hover:text-[#E3CB80] hover:underline cursor-pointer whitespace-nowrap"
                           >
                             Ver Ficha
                           </button>
@@ -919,7 +935,7 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
                           <button
                             type="button"
                             onClick={() => onRemoveCampaignName(nome)}
-                            className="text-[11px] text-zinc-500 hover:text-rose-400 cursor-pointer"
+                            className="text-[11px] text-[#989080] hover:text-[#E39A94] cursor-pointer whitespace-nowrap"
                             aria-label={`Remover ${nome} da lista`}
                           >
                             Remover
@@ -932,17 +948,17 @@ export const CampaignHubModal: React.FC<CampaignHubModalProps> = ({
               </ul>
             </div>
 
-            <div className="mt-6 pt-4 border-t border-zinc-800/80 space-y-2 text-xs text-zinc-400">
-              <div className="flex items-center gap-2 text-zinc-300">
-                <Eye className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+            <div className="mt-6 pt-4 border-t border-[#373126] space-y-2.5 text-xs text-[#989080]">
+              <div className="flex items-center gap-2 text-[#E8E1D2]/90">
+                <Eye className="w-3.5 h-3.5 text-[#C4A657] shrink-0" />
                 <span>Tokens na Névoa ficam ocultos aos jogadores (só o Mestre vê)</span>
               </div>
-              <div className="flex items-center gap-2 text-zinc-300">
-                <Flame className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <div className="flex items-center gap-2 text-[#E8E1D2]/90">
+                <Flame className="w-3.5 h-3.5 text-[#E3CB80] shrink-0" />
                 <span>Adicione Luz (Tocha) para revelar o token na Névoa</span>
               </div>
-              <div className="flex items-center gap-2 text-zinc-300">
-                <Swords className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+              <div className="flex items-center gap-2 text-[#E8E1D2]/90">
+                <Swords className="w-3.5 h-3.5 text-[#C66E67] shrink-0" />
                 <span>Apenas o Mestre anexa mapas e fotos no tabuleiro</span>
               </div>
             </div>

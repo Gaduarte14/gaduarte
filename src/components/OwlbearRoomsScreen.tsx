@@ -35,6 +35,7 @@ export interface OwlbearRoomItem {
   imagemMesaUrl: string; // Empty string '' if not yet defined
   papel: 'mestre' | 'jogador';
   criadoEm: number;
+  ultimoAcessoEm?: number;
 }
 
 export const OWLBEAR_ROOMS_STORAGE_KEY = 'owlbear_quest_rooms_list_v1';
@@ -348,7 +349,7 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
   return (
     <div
       data-testid="owlbear-rooms-screen"
-      className="fixed inset-0 z-50 bg-[#13141f] overflow-y-auto flex items-center justify-center p-4 md:p-8 text-zinc-100 select-none"
+      className="fixed inset-0 z-50 bg-[#100F0D] overflow-y-auto flex items-center justify-center p-4 md:p-8 text-[#E8E1D2] select-none"
     >
       {/* Hidden File Input for direct card image setting when room has no image yet */}
       <input
@@ -359,27 +360,29 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
         className="hidden"
       />
 
-      {/* Main Rounded Central Panel (Owlbear Rodeo Rooms Style) */}
-      <div className="w-full max-w-4xl bg-[#1e2030] border border-[#2e3148] rounded-3xl shadow-2xl overflow-hidden my-auto">
+      {/* Main Rounded Central Panel */}
+      <div className="w-full max-w-4xl bg-[#211E18] border border-[#373126] rounded-3xl shadow-2xl overflow-hidden my-auto">
         {/* Top Header: RollPortal Logo + Title + Subtitle on Left, Auth & Counter on Right */}
         <div className="px-6 pt-7 pb-5 md:px-9 md:pt-8 flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-center gap-3.5">
-            <img
-              src="/assets/aistudio/rollportal-logo-192.png"
-              srcSet="/assets/aistudio/rollportal-logo-192.png 1x, /assets/aistudio/rollportal-logo-512.png 2x"
-              alt="RollPortal Logo"
-              className="w-12 h-12 rounded-full object-contain shadow-lg border border-violet-400/40 shrink-0"
-            />
+            <div className="w-12 h-12 rounded-full bg-[#100F0D] border border-[#C4A657]/50 flex items-center justify-center p-1.5 shrink-0 shadow-lg">
+              <img
+                src="/assets/aistudio/rollportal-logo-192.png"
+                srcSet="/assets/aistudio/rollportal-logo-192.png 1x, /assets/aistudio/rollportal-logo-512.png 2x"
+                alt="RollPortal Logo"
+                className="w-full h-full object-contain"
+              />
+            </div>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-2xl md:text-3xl font-bold text-[#c4b5fd] tracking-tight">
+                <h1 className="text-2xl md:text-3xl font-bold text-[#E3CB80] tracking-tight" style={{ fontFamily: 'Cinzel, serif' }}>
                   RollPortal
                 </h1>
-                <span className="text-xs font-semibold uppercase tracking-widest px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/30">
+                <span className="text-xs font-semibold uppercase tracking-widest px-2 py-0.5 rounded-full bg-[#C4A657]/15 text-[#E3CB80] border border-[#C4A657]/40">
                   Salas
                 </span>
               </div>
-              <p className="text-xs md:text-sm text-zinc-300 mt-1">
+              <p className="text-xs md:text-sm text-[#989080] mt-1">
                 Crie uma sala para conectar seus jogadores em tempo real
               </p>
             </div>
@@ -391,7 +394,7 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
               {firebaseUser ? (
                 <div
                   data-testid="firebase-user-badge"
-                  className="flex items-center gap-2 bg-[#161824] border border-emerald-500/40 rounded-full pl-2 pr-3 py-1"
+                  className="flex items-center gap-2 bg-[#100F0D] border border-[#547C55]/60 rounded-full pl-2 pr-3 py-1"
                 >
                   {firebaseUser.photoURL ? (
                     <img
@@ -400,16 +403,16 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
                       className="w-5 h-5 rounded-full object-cover"
                     />
                   ) : (
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#547C55]" />
                   )}
-                  <span className="text-xs font-semibold text-emerald-200 max-w-[140px] truncate">
+                  <span className="text-xs font-semibold text-[#E8E1D2] max-w-[140px] truncate">
                     {firebaseUser.displayName || firebaseUser.email || 'Conectado'}
                   </span>
                   <button
                     type="button"
                     data-testid="google-logout-btn"
                     onClick={() => onGoogleLogout?.()}
-                    className="ml-1 text-[11px] font-bold text-rose-300 hover:text-rose-200 underline cursor-pointer"
+                    className="ml-1 text-[11px] font-bold text-[#843F3A] hover:text-[#E8E1D2] underline cursor-pointer"
                     title="Sair da conta Google (Logout)"
                   >
                     Sair
@@ -420,24 +423,24 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
                   type="button"
                   data-testid="google-login-btn"
                   onClick={() => onGoogleLogin?.()}
-                  className="px-3.5 py-1.5 rounded-full bg-white hover:bg-zinc-100 text-zinc-900 text-xs font-bold flex items-center gap-2 shadow-md transition-colors cursor-pointer"
+                  className="px-3.5 py-1.5 rounded-full bg-[#C4A657] hover:bg-[#E3CB80] text-[#100F0D] text-xs font-bold flex items-center gap-2 shadow-md transition-colors cursor-pointer"
                   title="Fazer login com Google para sincronizar suas salas e campanha no Firestore"
                 >
-                  <LogIn className="w-3.5 h-3.5 text-violet-700" />
+                  <LogIn className="w-3.5 h-3.5 text-[#100F0D]" />
                   <span>Entrar com Google</span>
                 </button>
               )}
             </div>
 
             {authError && (
-              <span className="text-[11px] text-amber-300 max-w-xs text-right">
+              <span className="text-[11px] text-[#E3CB80] max-w-xs text-right">
                 {authError}
               </span>
             )}
 
             <div
               data-testid="rooms-used-counter"
-              className="text-xs md:text-sm font-medium text-zinc-300 pt-0.5"
+              className="text-xs md:text-sm font-medium text-[#989080] pt-0.5"
             >
               Salas usadas: {gmRooms.length} de {maxGmRooms}
             </div>
@@ -445,15 +448,15 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
         </div>
 
         {/* Full-Width 2 Tabs: MESTRE | JOGADOR */}
-        <div className="grid grid-cols-2 w-full border-t border-[#2c2f45]">
+        <div className="grid grid-cols-2 w-full border-t border-[#373126]">
           <button
             type="button"
             data-testid="rooms-tab-mestre"
             onClick={() => setActiveTab('mestre')}
             className={`py-3.5 text-xs md:text-sm font-bold uppercase tracking-widest transition-all cursor-pointer border-b-2 ${
               activeTab === 'mestre'
-                ? 'bg-[#1e2030] text-white border-white'
-                : 'bg-[#171825] text-zinc-400 hover:text-zinc-200 border-transparent'
+                ? 'bg-[#211E18] text-[#E3CB80] border-[#C4A657]'
+                : 'bg-[#100F0D] text-[#989080] hover:text-[#E8E1D2] border-transparent'
             }`}
           >
             MESTRE
@@ -465,8 +468,8 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
             onClick={() => setActiveTab('jogador')}
             className={`py-3.5 text-xs md:text-sm font-bold uppercase tracking-widest transition-all cursor-pointer border-b-2 ${
               activeTab === 'jogador'
-                ? 'bg-[#1e2030] text-white border-white'
-                : 'bg-[#171825] text-zinc-400 hover:text-zinc-200 border-transparent'
+                ? 'bg-[#211E18] text-[#E3CB80] border-[#C4A657]'
+                : 'bg-[#100F0D] text-[#989080] hover:text-[#E8E1D2] border-transparent'
             }`}
           >
             JOGADOR
@@ -479,9 +482,9 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
           {activeTab === 'jogador' && (
             <form
               onSubmit={handleJoinRoomByCode}
-              className="bg-[#161824] border border-[#2c2f45] rounded-2xl p-4 flex flex-wrap items-center gap-3"
+              className="bg-[#100F0D] border border-[#373126] rounded-2xl p-4 flex flex-wrap items-center gap-3"
             >
-              <div className="flex items-center gap-2 text-xs font-semibold text-violet-300">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#E3CB80]">
                 <LogIn className="w-4 h-4" />
                 <span>Entrar com código:</span>
               </div>
@@ -494,39 +497,39 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
                   setJoinCodeInput(e.target.value);
                   if (joinError) setJoinError('');
                 }}
-                className="px-3 py-2 rounded-xl bg-[#1e2030] border border-zinc-700 text-xs font-mono text-white placeholder-zinc-500 focus:outline-none focus:border-violet-400 w-44"
+                className="px-3 py-2 rounded-xl bg-[#2C281F] border border-[#373126] text-xs font-mono text-[#E8E1D2] placeholder-[#989080] focus:outline-none focus:border-[#C4A657] w-44"
               />
               <input
                 type="text"
                 placeholder="Nome da sala (opcional)"
                 value={joinNameInput}
                 onChange={(e) => setJoinNameInput(e.target.value)}
-                className="flex-1 min-w-[160px] px-3 py-2 rounded-xl bg-[#1e2030] border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-violet-400"
+                className="flex-1 min-w-[160px] px-3 py-2 rounded-xl bg-[#2C281F] border border-[#373126] text-xs text-[#E8E1D2] placeholder-[#989080] focus:outline-none focus:border-[#C4A657]"
               />
               <button
                 type="submit"
                 data-testid="player-join-code-submit"
-                className="px-4 py-2 rounded-full bg-violet-600 hover:bg-violet-500 text-xs font-bold uppercase tracking-wider text-white transition-colors cursor-pointer"
+                className="px-4 py-2 rounded-full bg-[#C4A657] hover:bg-[#E3CB80] text-xs font-bold uppercase tracking-wider text-[#100F0D] transition-colors cursor-pointer"
               >
                 Entrar na Sala
               </button>
               {joinError && (
-                <p className="w-full text-xs text-rose-400">{joinError}</p>
+                <p className="w-full text-xs text-[#843F3A]">{joinError}</p>
               )}
             </form>
           )}
 
           {/* Inner Rounded Container with Room Cards */}
-          <div className="bg-[#161824] border border-[#292c40] rounded-3xl p-6 md:p-8 min-h-[260px] flex items-center justify-center">
+          <div className="bg-[#100F0D] border border-[#373126] rounded-3xl p-6 md:p-8 min-h-[260px] flex items-center justify-center">
             {displayedRooms.length === 0 ? (
               <div className="text-center py-10 space-y-2 max-w-sm">
-                <Sparkles className="w-8 h-8 text-violet-400/70 mx-auto" />
-                <p className="text-sm font-semibold text-zinc-200">
+                <Sparkles className="w-8 h-8 text-[#C4A657]/70 mx-auto" />
+                <p className="text-sm font-semibold text-[#E8E1D2]">
                   {activeTab === 'mestre'
                     ? 'Você ainda não criou nenhuma sala como Mestre.'
                     : 'Você ainda não entrou em nenhuma sala como Jogador.'}
                 </p>
-                <p className="text-xs text-zinc-400">
+                <p className="text-xs text-[#989080]">
                   {activeTab === 'mestre'
                     ? 'Clique em "CRIAR UMA NOVA SALA" abaixo para começar sua mesa.'
                     : 'Digite o código da sala acima (ex: RPT-5E26) para se conectar à campanha.'}
@@ -536,7 +539,7 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
               <div
                 className={`w-full grid gap-6 ${
                   displayedRooms.length === 1
-                    ? 'grid-cols-1 max-w-[240px] mr-auto'
+                    ? 'grid-cols-1 max-w-[240px] mx-auto sm:mx-0 sm:mr-auto'
                     : 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3'
                 }`}
               >
@@ -558,7 +561,7 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
                         ? `Entrar na sala "${room.nome}" (${room.codigo})`
                         : `Clique para definir a imagem da mesa "${room.nome}"`
                     }
-                    className="group relative aspect-square w-full max-w-[240px] rounded-2xl overflow-hidden border border-zinc-700/80 hover:border-violet-400 bg-[#222538] shadow-xl transition-all hover:scale-[1.02] cursor-pointer"
+                    className="group relative aspect-square w-full max-w-[240px] rounded-2xl overflow-hidden border border-[#373126] hover:border-[#C4A657] bg-[#2C281F] shadow-xl transition-all hover:scale-[1.02] cursor-pointer"
                   >
                     {room.imagemMesaUrl ? (
                       <img
@@ -567,18 +570,18 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
                         className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                       />
                     ) : (
-                      <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-gradient-to-b from-[#25283d] to-[#1a1c2b]">
+                      <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-gradient-to-b from-[#2C281F] to-[#211E18]">
                         <button
                           type="button"
                           data-testid={`owlbear-room-add-image-${room.id}`}
                           onClick={(e) => handleTriggerCardImageUpload(e, room)}
-                          className="flex flex-col items-center justify-center px-3 py-2.5 rounded-2xl bg-violet-500/15 hover:bg-violet-500/30 border border-violet-400/40 transition-colors cursor-pointer"
+                          className="flex flex-col items-center justify-center px-3 py-2.5 rounded-2xl bg-[#C4A657]/15 hover:bg-[#C4A657]/25 border border-[#C4A657]/40 transition-colors cursor-pointer"
                         >
-                          <ImageIcon className="w-6 h-6 text-violet-300 mb-1.5" />
-                          <span className="text-xs font-semibold text-violet-200">
+                          <ImageIcon className="w-6 h-6 text-[#E3CB80] mb-1.5" />
+                          <span className="text-xs font-semibold text-[#E8E1D2]">
                             Adicionar imagem da mesa
                           </span>
-                          <span className="text-[10px] text-zinc-400 mt-0.5">
+                          <span className="text-[10px] text-[#989080] mt-0.5">
                             Clique para escolher foto
                           </span>
                         </button>
@@ -586,7 +589,7 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
                     )}
 
                     {/* Dark Bottom Gradient Overlay */}
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent pointer-events-none" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#100F0D]/90 via-[#100F0D]/30 to-transparent pointer-events-none" />
 
                     {/* Top-Left Prominent Unique Room Code Badge + 1-Click Copy Button */}
                     <div
@@ -595,10 +598,10 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
                     >
                       <div
                         data-testid={`room-card-code-${room.id}`}
-                        className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/80 border border-violet-400/50 text-[11px] font-mono font-bold text-violet-200 shadow-lg"
+                        className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#100F0D]/85 border border-[#C4A657]/50 text-[11px] font-mono font-bold text-[#E3CB80] shadow-lg"
                         title={`Código exclusivo da sala: ${room.codigo}`}
                       >
-                        <KeyRound className="w-3 h-3 text-violet-400 shrink-0" />
+                        <KeyRound className="w-3 h-3 text-[#C4A657] shrink-0" />
                         <span>{room.codigo}</span>
                       </div>
 
@@ -607,7 +610,7 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
                         data-testid={`room-card-copy-code-${room.id}`}
                         onClick={(e) => handleCopyRoomCode(e, room.codigo, room.id)}
                         title="Copiar código da sala para enviar aos jogadores"
-                        className="px-2 py-1 rounded-lg bg-violet-600/90 hover:bg-violet-500 text-[10px] font-bold text-white flex items-center gap-1 shadow-lg transition-colors cursor-pointer"
+                        className="px-2 py-1 rounded-lg bg-[#C4A657] hover:bg-[#E3CB80] text-[10px] font-bold text-[#100F0D] flex items-center gap-1 shadow-lg transition-colors cursor-pointer"
                       >
                         <Copy className="w-3 h-3" />
                         <span>
@@ -619,10 +622,10 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
                     {/* Bottom-Left Room Name + Bottom-Right Pencil Edit Button */}
                     <div className="absolute bottom-0 inset-x-0 p-3.5 flex items-end justify-between gap-2">
                       <div className="min-w-0">
-                        <span className="block text-[10px] font-semibold uppercase tracking-wider text-violet-300/90">
-                          {room.papel === 'mestre' ? '👑 Mestre (Criador)' : '🛡️ Jogador'}
+                        <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#E3CB80]">
+                          {room.papel === 'mestre' ? 'Mestre (Criador)' : 'Jogador'}
                         </span>
-                        <span className="block text-sm md:text-base font-bold text-white leading-tight truncate drop-shadow">
+                        <span className="block text-sm md:text-base font-bold text-[#E8E1D2] leading-tight truncate drop-shadow">
                           {room.nome}
                         </span>
                       </div>
@@ -639,7 +642,7 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
                         }}
                         title={`Editar sala "${room.nome}"`}
                         aria-label={`Editar sala ${room.nome}`}
-                        className="w-8 h-8 rounded-full bg-black/55 hover:bg-violet-600 text-zinc-200 hover:text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                        className="w-8 h-8 rounded-full bg-[#100F0D]/75 border border-[#373126] hover:bg-[#C4A657] hover:border-[#C4A657] text-[#E8E1D2] hover:text-[#100F0D] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
                       >
                         <Pencil className="w-3.5 h-3.5" />
                       </button>
@@ -668,8 +671,8 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
                 }}
                 className={`w-full py-3.5 px-6 rounded-full border text-xs md:text-sm font-bold uppercase tracking-widest transition-all ${
                   isGmLimitReached
-                    ? 'border-zinc-700 bg-zinc-900/50 text-zinc-500 cursor-not-allowed'
-                    : 'border-[#a78bfa]/75 hover:border-[#c4b5fd] bg-transparent hover:bg-[#a78bfa]/10 text-white cursor-pointer shadow-lg'
+                    ? 'border-[#373126] bg-[#100F0D]/60 text-[#989080] cursor-not-allowed'
+                    : 'border-[#C4A657] hover:border-[#E3CB80] bg-transparent hover:bg-[#C4A657]/15 text-[#E3CB80] cursor-pointer shadow-lg'
                 }`}
               >
                 CRIAR UMA NOVA SALA
@@ -678,7 +681,7 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
               {isGmLimitReached && (
                 <p
                   data-testid="rooms-limit-reached-msg"
-                  className="text-center text-xs text-amber-300/90"
+                  className="text-center text-xs text-[#E3CB80]/90"
                 >
                   Limite de {maxGmRooms} salas atingido ({gmRooms.length} de {maxGmRooms}). Edite no ícone de lápis e exclua uma sala caso queira criar outra.
                 </p>
@@ -692,21 +695,21 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
       {showCreateModal && (
         <div
           data-testid="create-room-modal"
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#100F0D]/80 flex items-center justify-center p-4"
           onClick={() => setShowCreateModal(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-[#1e2030] border border-[#343854] rounded-2xl shadow-2xl p-6 space-y-4 text-zinc-100"
+            className="w-full max-w-md bg-[#211E18] border border-[#373126] rounded-2xl shadow-2xl p-6 space-y-4 text-[#E8E1D2]"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-[#c4b5fd]">
+              <h2 className="text-lg font-bold text-[#E3CB80]">
                 Criar uma Nova Sala
               </h2>
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
-                className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 cursor-pointer"
+                className="p-1.5 rounded-lg text-[#989080] hover:text-[#E8E1D2] hover:bg-[#2C281F] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -714,27 +717,27 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
 
             <form onSubmit={handleCreateRoomSubmit} className="space-y-4">
               {/* Unique Room Code Preview Box */}
-              <div className="p-3 rounded-xl bg-[#141521] border border-violet-500/40 flex items-center justify-between gap-2">
+              <div className="p-3 rounded-xl bg-[#100F0D] border border-[#C4A657]/40 flex items-center justify-between gap-2">
                 <div>
-                  <span className="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                  <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#989080]">
                     Código Exclusivo desta Sala
                   </span>
                   <span
                     data-testid="create-room-unique-code-preview"
-                    className="text-sm font-mono font-bold text-violet-300"
+                    className="text-sm font-mono font-bold text-[#E3CB80]"
                   >
                     {nextRoomCodePreview}
                   </span>
                 </div>
-                <span className="text-[11px] px-2 py-0.5 rounded bg-violet-500/20 text-violet-200 font-medium">
-                  👑 Você será o Mestre
+                <span className="text-[11px] px-2 py-0.5 rounded bg-[#C4A657]/20 text-[#E3CB80] font-medium">
+                  Você será o Mestre
                 </span>
               </div>
 
               <div>
                 <label
                   htmlFor="new-room-name-input"
-                  className="block text-xs font-semibold text-zinc-300 mb-1.5"
+                  className="block text-xs font-semibold text-[#E8E1D2] mb-1.5"
                 >
                   Nome da Sala *
                 </label>
@@ -748,16 +751,16 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
                     setNewRoomName(e.target.value);
                     if (createError) setCreateError('');
                   }}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#141521] border border-zinc-700 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-violet-400"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#100F0D] border border-[#373126] text-sm text-[#E8E1D2] placeholder-[#989080] focus:outline-none focus:border-[#C4A657]"
                   autoFocus
                 />
                 {createError && (
-                  <p className="text-xs text-rose-400 mt-1">{createError}</p>
+                  <p className="text-xs text-[#843F3A] mt-1">{createError}</p>
                 )}
               </div>
 
               <div>
-                <span className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                <span className="block text-xs font-semibold text-[#E8E1D2] mb-1.5">
                   Imagem da Mesa (Upload com preview)
                 </span>
                 <div className="flex items-center gap-3">
@@ -765,16 +768,16 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
                     <img
                       src={newRoomImage}
                       alt="Preview da sala"
-                      className="w-20 h-20 rounded-xl object-cover border border-violet-400/60 shrink-0"
+                      className="w-20 h-20 rounded-xl object-cover border border-[#C4A657]/60 shrink-0"
                     />
                   ) : (
-                    <div className="w-20 h-20 rounded-xl bg-[#141521] border border-dashed border-zinc-700 flex items-center justify-center text-zinc-500 shrink-0">
+                    <div className="w-20 h-20 rounded-xl bg-[#100F0D] border border-dashed border-[#373126] flex items-center justify-center text-[#989080] shrink-0">
                       <ImageIcon className="w-6 h-6" />
                     </div>
                   )}
 
                   <div className="flex flex-col gap-2">
-                    <label className="px-3.5 py-2 rounded-xl bg-violet-600/25 hover:bg-violet-600/40 border border-violet-400/50 text-xs font-semibold text-violet-200 cursor-pointer inline-flex items-center gap-1.5">
+                    <label className="px-3.5 py-2 rounded-xl bg-[#2C281F] hover:bg-[#373126] border border-[#C4A657]/50 text-xs font-semibold text-[#E3CB80] cursor-pointer inline-flex items-center gap-1.5">
                       <Plus className="w-3.5 h-3.5" />
                       <span>Escolher Imagem da Mesa</span>
                       <input
@@ -793,7 +796,7 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => setNewRoomImage(SVG_CAMPAIGN_COVER)}
-                      className="text-[11px] text-zinc-400 hover:text-violet-300 text-left cursor-pointer"
+                      className="text-[11px] text-[#989080] hover:text-[#E3CB80] text-left cursor-pointer"
                     >
                       Usar arte padrão da campanha
                     </button>
@@ -805,14 +808,14 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(false)}
-                  className="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-300 cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-[#2C281F] border border-[#373126] hover:bg-[#373126] text-xs font-semibold text-[#E8E1D2] cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   data-testid="confirm-create-room-btn"
-                  className="px-5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold uppercase tracking-wider text-white shadow-lg flex items-center gap-1.5 cursor-pointer"
+                  className="px-5 py-2 rounded-xl bg-[#C4A657] hover:bg-[#E3CB80] text-xs font-bold uppercase tracking-wider text-[#100F0D] shadow-lg flex items-center gap-1.5 cursor-pointer"
                 >
                   <Check className="w-4 h-4" />
                   <span>Criar Sala</span>
@@ -827,7 +830,7 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
       {editingRoom && (
         <div
           data-testid="edit-room-modal"
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#100F0D]/80 flex items-center justify-center p-4"
           onClick={() => {
             setEditingRoom(null);
             setConfirmDelete(false);
@@ -835,10 +838,10 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-[#1e2030] border border-[#343854] rounded-2xl shadow-2xl p-6 space-y-4 text-zinc-100"
+            className="w-full max-w-md bg-[#211E18] border border-[#373126] rounded-2xl shadow-2xl p-6 space-y-4 text-[#E8E1D2]"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-[#c4b5fd]">
+              <h2 className="text-lg font-bold text-[#E3CB80]">
                 Editar Sala
               </h2>
               <button
@@ -847,19 +850,19 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
                   setEditingRoom(null);
                   setConfirmDelete(false);
                 }}
-                className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 cursor-pointer"
+                className="p-1.5 rounded-lg text-[#989080] hover:text-[#E8E1D2] hover:bg-[#2C281F] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <form onSubmit={handleSaveEditRoom} className="space-y-4">
-              <div className="p-3 rounded-xl bg-[#141521] border border-violet-500/40 flex items-center justify-between gap-2">
+              <div className="p-3 rounded-xl bg-[#100F0D] border border-[#C4A657]/40 flex items-center justify-between gap-2">
                 <div>
-                  <span className="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                  <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#989080]">
                     Código da Sala
                   </span>
-                  <span className="text-sm font-mono font-bold text-violet-300">
+                  <span className="text-sm font-mono font-bold text-[#E3CB80]">
                     {editingRoom.codigo}
                   </span>
                 </div>
@@ -868,7 +871,7 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
                   onClick={(e) =>
                     handleCopyRoomCode(e, editingRoom.codigo, editingRoom.id)
                   }
-                  className="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white flex items-center gap-1 cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-[#C4A657] hover:bg-[#E3CB80] text-xs font-bold text-[#100F0D] flex items-center gap-1 cursor-pointer"
                 >
                   <Copy className="w-3.5 h-3.5" />
                   <span>
@@ -880,7 +883,7 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
               <div>
                 <label
                   htmlFor="edit-room-name-input"
-                  className="block text-xs font-semibold text-zinc-300 mb-1.5"
+                  className="block text-xs font-semibold text-[#E8E1D2] mb-1.5"
                 >
                   Nome da Sala
                 </label>
@@ -890,12 +893,12 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
                   type="text"
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#141521] border border-zinc-700 text-sm text-white focus:outline-none focus:border-violet-400"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#100F0D] border border-[#373126] text-sm text-[#E8E1D2] focus:outline-none focus:border-[#C4A657]"
                 />
               </div>
 
               <div>
-                <span className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                <span className="block text-xs font-semibold text-[#E8E1D2] mb-1.5">
                   Imagem da Mesa
                 </span>
                 <div className="flex items-center gap-3">
@@ -903,15 +906,15 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
                     <img
                       src={editImage}
                       alt={editName}
-                      className="w-20 h-20 rounded-xl object-cover border border-violet-400/60 shrink-0"
+                      className="w-20 h-20 rounded-xl object-cover border border-[#C4A657]/60 shrink-0"
                     />
                   ) : (
-                    <div className="w-20 h-20 rounded-xl bg-[#141521] border border-dashed border-zinc-700 flex items-center justify-center text-zinc-500 shrink-0">
+                    <div className="w-20 h-20 rounded-xl bg-[#100F0D] border border-dashed border-[#373126] flex items-center justify-center text-[#989080] shrink-0">
                       <ImageIcon className="w-6 h-6" />
                     </div>
                   )}
 
-                  <label className="px-3.5 py-2 rounded-xl bg-violet-600/25 hover:bg-violet-600/40 border border-violet-400/50 text-xs font-semibold text-violet-200 cursor-pointer inline-flex items-center gap-1.5">
+                  <label className="px-3.5 py-2 rounded-xl bg-[#2C281F] hover:bg-[#373126] border border-[#C4A657]/50 text-xs font-semibold text-[#E3CB80] cursor-pointer inline-flex items-center gap-1.5">
                     <ImageIcon className="w-3.5 h-3.5" />
                     <span>Trocar Imagem</span>
                     <input
@@ -931,21 +934,21 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
               </div>
 
               {/* Delete Room Confirmation Section */}
-              <div className="pt-3 border-t border-zinc-800">
+              <div className="pt-3 border-t border-[#373126]">
                 {!confirmDelete ? (
                   <button
                     type="button"
                     data-testid="edit-room-delete-btn"
                     onClick={() => setConfirmDelete(true)}
-                    className="px-3 py-2 rounded-xl bg-rose-950/60 hover:bg-rose-900/80 border border-rose-500/40 text-xs font-semibold text-rose-300 flex items-center gap-1.5 cursor-pointer"
+                    className="px-3 py-2 rounded-xl bg-[#843F3A]/20 hover:bg-[#843F3A] border border-[#843F3A]/60 text-xs font-semibold text-[#E8E1D2] flex items-center gap-1.5 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>Excluir Sala</span>
                   </button>
                 ) : (
-                  <div className="p-3 rounded-xl bg-rose-950/50 border border-rose-500/60 space-y-2">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-rose-200">
-                      <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                  <div className="p-3 rounded-xl bg-[#843F3A]/20 border border-[#843F3A] space-y-2">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#E8E1D2]">
+                      <AlertTriangle className="w-4 h-4 text-[#E3CB80] shrink-0" />
                       <span>Tem certeza que deseja excluir esta sala?</span>
                     </div>
                     <div className="flex items-center gap-2">
@@ -953,14 +956,14 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
                         type="button"
                         data-testid="confirm-delete-room-btn"
                         onClick={handleDeleteRoomConfirmed}
-                        className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg bg-[#843F3A] hover:bg-[#843F3A]/85 text-xs font-bold text-[#E8E1D2] cursor-pointer"
                       >
                         Sim, Excluir
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmDelete(false)}
-                        className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300 cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg bg-[#2C281F] border border-[#373126] hover:bg-[#373126] text-xs text-[#E8E1D2] cursor-pointer"
                       >
                         Cancelar
                       </button>
@@ -976,14 +979,14 @@ export const OwlbearRoomsScreen: React.FC<OwlbearRoomsScreenProps> = ({
                     setEditingRoom(null);
                     setConfirmDelete(false);
                   }}
-                  className="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-300 cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-[#2C281F] border border-[#373126] hover:bg-[#373126] text-xs font-semibold text-[#E8E1D2] cursor-pointer"
                 >
                   Fechar
                 </button>
                 <button
                   type="submit"
                   data-testid="save-edit-room-btn"
-                  className="px-5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold uppercase tracking-wider text-white shadow-lg flex items-center gap-1.5 cursor-pointer"
+                  className="px-5 py-2 rounded-xl bg-[#C4A657] hover:bg-[#E3CB80] text-xs font-bold uppercase tracking-wider text-[#100F0D] shadow-lg flex items-center gap-1.5 cursor-pointer"
                 >
                   <Check className="w-4 h-4" />
                   <span>Salvar</span>

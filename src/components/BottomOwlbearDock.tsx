@@ -40,6 +40,7 @@ import { optimizeUploadedImageDataUrl } from '../utils/mediaStorage.ts';
 
 interface BottomOwlbearDockProps {
   userRole: 'mestre' | 'jogador';
+  sidebarOpen?: boolean;
   activeCategory: DockCategory | null;
   onSelectCategory: (cat: DockCategory | null) => void;
   searchQuery: string;
@@ -94,6 +95,7 @@ const DOCK_CATEGORIES: {
 
 export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
   userRole,
+  sidebarOpen = true,
   activeCategory,
   onSelectCategory,
   searchQuery,
@@ -423,25 +425,31 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
 
   return (
     <>
-      <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center pointer-events-none">
+      <div
+        className={`fixed bottom-3 z-40 flex flex-col items-center pointer-events-none transition-all duration-200 ${
+          sidebarOpen
+            ? 'left-1/2 lg:left-[calc((100vw-404px)/2)] -translate-x-1/2'
+            : 'left-1/2 -translate-x-1/2'
+        }`}
+      >
         {/* Expanded Drawer Above Dock when a Category is Active */}
         {activeCategory && (
           <div
-            className="mb-3 w-[94vw] max-w-3xl bg-[#1d1e26]/95 backdrop-blur-md border border-zinc-700/80 rounded-2xl shadow-2xl p-4 pointer-events-auto text-zinc-100"
+            className="mb-3 w-[94vw] max-w-3xl bg-[#211E18]/96 backdrop-blur-md border border-[#373126] rounded-2xl shadow-2xl p-4 pointer-events-auto text-[#E8E1D2]"
             role="region"
             aria-label="Gaveta de Recursos e Pastas"
           >
-            {/* Drawer Header: Category Title, Folder Actions & GM-only Upload (Removed redundant Ajustar Tamanho button) */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-zinc-800">
+            {/* Drawer Header: Category Title, Folder Actions & GM-only Upload */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#373126]">
               <div className="flex items-center gap-2">
-                <span className="text-sm font-bold text-white">
+                <span className="text-sm font-bold text-[#E8E1D2]">
                   {DOCK_CATEGORIES.find((c) => c.id === activeCategory)?.label}
                 </span>
-                <span className="text-xs px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 font-mono">
+                <span className="text-xs px-2 py-0.5 rounded bg-[#2C281F] text-[#989080] border border-[#373126] font-mono">
                   {activeCategory === 'scene' ? filteredScenes.length : filteredAssets.length} itens
                 </span>
                 {!isGM && (
-                  <span className="flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                  <span className="flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-[#C4A657]/15 text-[#E3CB80] border border-[#C4A657]/40">
                     <Lock className="w-3 h-3" /> Somente o Mestre anexa itens ou mapas
                   </span>
                 )}
@@ -453,13 +461,13 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                     <button
                       type="button"
                       onClick={() => setCreatingFolder((prev) => !prev)}
-                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#252733] hover:bg-zinc-700 text-xs font-medium text-zinc-200 border border-zinc-700 transition-colors cursor-pointer"
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#2C281F] hover:bg-[#373126] text-xs font-medium text-[#E8E1D2] border border-[#373126] transition-colors cursor-pointer"
                     >
-                      <FolderPlus className="w-3.5 h-3.5 text-violet-400" />
+                      <FolderPlus className="w-3.5 h-3.5 text-[#C4A657]" />
                       Nova Pasta
                     </button>
 
-                    <label className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white transition-colors cursor-pointer">
+                    <label className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#C4A657] hover:bg-[#E3CB80] text-xs font-bold text-[#100F0D] transition-colors cursor-pointer">
                       <Upload className="w-3.5 h-3.5" />
                       {activeCategory === 'scene' ? 'Importar Mapa' : 'Upload Sem Perda'}
                       <input
@@ -476,7 +484,7 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectCategory(null)}
-                  className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-white cursor-pointer"
+                  className="p-1.5 rounded-lg bg-[#2C281F] hover:bg-[#373126] text-[#989080] hover:text-[#E8E1D2] border border-[#373126] cursor-pointer transition-colors"
                   aria-label="Fechar gaveta"
                 >
                   <X className="w-4 h-4" />
@@ -488,20 +496,20 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
             {isGM && creatingFolder && (
               <form
                 onSubmit={handleCreateFolderSubmit}
-                className="flex items-center gap-2 my-2.5 bg-[#14151c] p-2 rounded-xl border border-zinc-800"
+                className="flex items-center gap-2 my-2.5 bg-[#100F0D] p-2 rounded-xl border border-[#373126]"
               >
-                <Folder className="w-4 h-4 text-violet-400 shrink-0" />
+                <Folder className="w-4 h-4 text-[#C4A657] shrink-0" />
                 <input
                   type="text"
                   placeholder="Nome da nova pasta..."
                   value={newFolderName}
                   onChange={(e) => setNewFolderName(e.target.value)}
                   autoFocus
-                  className="flex-1 bg-transparent text-xs text-white focus:outline-none"
+                  className="flex-1 bg-transparent text-xs text-[#E8E1D2] placeholder-[#989080]/70 focus:outline-none"
                 />
                 <button
                   type="submit"
-                  className="px-2.5 py-1 bg-violet-600 hover:bg-violet-500 text-white text-xs font-medium rounded-lg"
+                  className="px-2.5 py-1 bg-[#C4A657] hover:bg-[#E3CB80] text-[#100F0D] text-xs font-bold rounded-lg cursor-pointer transition-colors"
                 >
                   Criar Pasta
                 </button>
@@ -509,14 +517,14 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
             )}
 
             {/* Folder Tabs Bar (Supports Selecting, Renaming, and Deleting Folders) */}
-            <div className="flex items-center gap-1.5 overflow-x-auto py-2.5 border-b border-zinc-800/80">
+            <div className="flex items-center gap-1.5 overflow-x-auto py-2.5 border-b border-[#373126]/80">
               <button
                 type="button"
                 onClick={() => setSelectedFolderId(null)}
-                className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   selectedFolderId === null
-                    ? 'bg-violet-600 text-white'
-                    : 'bg-[#252733] text-zinc-300 hover:text-white'
+                    ? 'bg-[#C4A657] text-[#100F0D]'
+                    : 'bg-[#2C281F] text-[#989080] hover:text-[#E8E1D2] border border-[#373126]'
                 }`}
               >
                 Todas as Pastas
@@ -531,11 +539,11 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                     key={folder.id}
                     className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
                       isSelected
-                        ? 'bg-violet-600/30 border-violet-500 text-white'
-                        : 'bg-[#252733] border-zinc-700/70 text-zinc-300 hover:text-white'
+                        ? 'bg-[#C4A657]/20 border-[#C4A657] text-[#E3CB80]'
+                        : 'bg-[#2C281F] border-[#373126] text-[#989080] hover:text-[#E8E1D2]'
                     }`}
                   >
-                    <Folder className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <Folder className="w-3.5 h-3.5 text-[#C4A657] shrink-0" />
                     {isRenaming && isGM ? (
                       <div className="flex items-center gap-1">
                         <input
@@ -546,12 +554,12 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                             if (e.key === 'Enter') handleRenameSubmit(folder.id);
                           }}
                           autoFocus
-                          className="w-28 bg-[#14151c] px-1.5 py-0.5 rounded text-xs text-white focus:outline-none border border-violet-400"
+                          className="w-28 bg-[#100F0D] px-1.5 py-0.5 rounded text-xs text-[#E8E1D2] focus:outline-none border border-[#C4A657]"
                         />
                         <button
                           type="button"
                           onClick={() => handleRenameSubmit(folder.id)}
-                          className="text-emerald-400 hover:text-emerald-300"
+                          className="text-[#547C55] hover:text-[#E8E1D2]"
                           title="Confirmar novo nome"
                         >
                           <Check className="w-3.5 h-3.5" />
@@ -574,7 +582,7 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                                 setRenamingFolderId(folder.id);
                                 setRenameText(folder.nome);
                               }}
-                              className="text-zinc-400 hover:text-white p-0.5"
+                              className="text-[#989080] hover:text-[#E3CB80] p-0.5 cursor-pointer"
                               title={`Renomear pasta ${folder.nome}`}
                               aria-label={`Renomear pasta ${folder.nome}`}
                             >
@@ -586,7 +594,7 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                                 if (selectedFolderId === folder.id) setSelectedFolderId(null);
                                 onDeleteFolder(folder.id);
                               }}
-                              className="text-zinc-400 hover:text-rose-400 p-0.5"
+                              className="text-[#989080] hover:text-[#843F3A] p-0.5 cursor-pointer"
                               title={`Apagar pasta ${folder.nome}`}
                               aria-label={`Apagar pasta ${folder.nome}`}
                             >
@@ -614,8 +622,8 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                         key={scene.id}
                         className={`group relative rounded-xl overflow-hidden border text-left transition-all flex flex-col justify-between ${
                           isCurrent
-                            ? 'border-violet-500 ring-2 ring-violet-500/30 bg-[#252733]'
-                            : 'border-zinc-800 bg-[#14151c] hover:border-zinc-600'
+                            ? 'border-[#C4A657] ring-2 ring-[#C4A657]/30 bg-[#2C281F]'
+                            : 'border-[#373126] bg-[#100F0D] hover:border-[#C4A657]/60'
                         }`}
                       >
                         <button
@@ -625,7 +633,7 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                           }}
                           className="w-full text-left cursor-pointer"
                         >
-                          <div className="h-20 w-full bg-zinc-900 overflow-hidden relative">
+                          <div className="h-20 w-full bg-[#100F0D] overflow-hidden relative">
                             {scene.fundoUrl && (
                               <img
                                 src={scene.fundoUrl}
@@ -634,7 +642,7 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                               />
                             )}
                             {isCurrent && (
-                              <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-violet-600 text-[10px] font-bold text-white">
+                              <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-[#C4A657] text-[10px] font-bold text-[#100F0D]">
                                 Ativo
                               </span>
                             )}
@@ -653,24 +661,24 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                                   if (e.key === 'Enter') handleSceneRenameSubmit(scene);
                                 }}
                                 autoFocus
-                                className="w-full bg-[#14151c] border border-violet-400 rounded px-1.5 py-0.5 text-xs text-white focus:outline-none"
+                                className="w-full bg-[#100F0D] border border-[#C4A657] rounded px-1.5 py-0.5 text-xs text-[#E8E1D2] focus:outline-none"
                               />
                               <button
                                 type="button"
                                 onClick={() => handleSceneRenameSubmit(scene)}
-                                className="p-1 rounded bg-emerald-600 text-white"
+                                className="p-1 rounded bg-[#547C55] text-[#E8E1D2] cursor-pointer"
                                 title="Salvar nome do mapa"
                               >
                                 <Check className="w-3 h-3" />
                               </button>
                             </div>
                           ) : (
-                            <div className="text-xs font-semibold text-white truncate">
+                            <div className="text-xs font-semibold text-[#E8E1D2] truncate">
                               {scene.nome}
                             </div>
                           )}
 
-                          <div className="flex items-center justify-between text-[10px] text-zinc-400 font-mono">
+                          <div className="flex items-center justify-between text-[10px] text-[#989080] font-mono">
                             <span>
                               {scene.larguraQuadrados}×{scene.alturaQuadrados} ({scene.escalaUnidade})
                             </span>
@@ -679,7 +687,7 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
 
                           {/* GM Actions for Scene: Rename, Edit Grid, Toggle Wall Collision, Delete Map */}
                           {isGM && (
-                            <div className="pt-1 border-t border-zinc-800/80 space-y-1">
+                            <div className="pt-1 border-t border-[#373126]/80 space-y-1">
                               <button
                                 type="button"
                                 data-testid={`scene-card-wall-toggle-${scene.id}`}
@@ -698,8 +706,8 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                                 }}
                                 className={`w-full py-1 px-1.5 rounded text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
                                   scene.colisaoParedesAtiva
-                                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30'
-                                    : 'bg-zinc-800/90 text-zinc-400 hover:bg-zinc-700 hover:text-zinc-200'
+                                    ? 'bg-[#C4A657]/20 text-[#E3CB80] border border-[#C4A657]/50 hover:bg-[#C4A657]/30'
+                                    : 'bg-[#2C281F] text-[#989080] hover:bg-[#373126] hover:text-[#E8E1D2]'
                                 }`}
                                 title="Ativar/Desativar Colisão de Paredes, Portas e Luz Raycasting neste mapa"
                               >
@@ -715,7 +723,7 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                                     setRenamingSceneId(scene.id);
                                     setRenameSceneText(scene.nome);
                                   }}
-                                  className="flex-1 py-1 px-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] font-medium text-zinc-200 flex items-center justify-center gap-1 cursor-pointer"
+                                  className="flex-1 py-1 px-1.5 rounded bg-[#2C281F] hover:bg-[#373126] text-[10px] font-medium text-[#E8E1D2] flex items-center justify-center gap-1 cursor-pointer"
                                   title="Alterar nome do mapa"
                                   aria-label={`Alterar nome do mapa ${scene.nome}`}
                                 >
@@ -724,7 +732,7 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => openEditCurrentSceneModal(scene)}
-                                  className="flex-1 py-1 px-1.5 rounded bg-zinc-800 hover:bg-violet-600 text-[10px] font-medium text-zinc-200 hover:text-white flex items-center justify-center gap-1 cursor-pointer"
+                                  className="flex-1 py-1 px-1.5 rounded bg-[#2C281F] hover:bg-[#C4A657] text-[10px] font-medium text-[#E8E1D2] hover:text-[#100F0D] flex items-center justify-center gap-1 cursor-pointer transition-colors"
                                   title="Editar tamanho, grade, paredes e portas do mapa"
                                   aria-label={`Editar mapa ${scene.nome}`}
                                 >
@@ -733,7 +741,7 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => onDeleteScene(scene.id)}
-                                  className="p-1 rounded bg-zinc-800 hover:bg-rose-900/70 text-zinc-400 hover:text-rose-300 cursor-pointer"
+                                  className="p-1 rounded bg-[#2C281F] hover:bg-[#843F3A] text-[#989080] hover:text-[#E8E1D2] cursor-pointer transition-colors"
                                   title="Apagar mapa"
                                   aria-label={`Apagar mapa ${scene.nome}`}
                                 >
@@ -758,7 +766,7 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                     return (
                       <div
                         key={asset.id}
-                        className="group rounded-xl border border-zinc-800 bg-[#14151c] hover:border-zinc-600 p-2.5 flex flex-col justify-between transition-all"
+                        className="group rounded-xl border border-[#373126] bg-[#100F0D] hover:border-[#C4A657]/60 p-2.5 flex flex-col justify-between transition-all"
                       >
                         {isEditingThisAsset && isGM ? (
                           <div className="space-y-1.5 text-xs">
@@ -767,16 +775,16 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                               aria-label="Editar nome do item"
                               value={editAssetName}
                               onChange={(e) => setEditAssetName(e.target.value)}
-                              className="w-full bg-[#20222e] border border-violet-500 rounded px-2 py-1 text-xs text-white focus:outline-none"
+                              className="w-full bg-[#211E18] border border-[#C4A657] rounded px-2 py-1 text-xs text-[#E8E1D2] focus:outline-none"
                               placeholder="Nome do token/item"
                             />
                             <div className="flex items-center gap-1">
-                              <span className="text-[10px] text-zinc-400">Tam:</span>
+                              <span className="text-[10px] text-[#989080]">Tam:</span>
                               <select
                                 aria-label="Tamanho padrão na grade"
                                 value={editAssetSquares}
                                 onChange={(e) => setEditAssetSquares(Number(e.target.value) || 1)}
-                                className="flex-1 bg-[#20222e] border border-zinc-700 rounded px-1.5 py-0.5 text-[11px] font-mono text-white"
+                                className="flex-1 bg-[#211E18] border border-[#373126] rounded px-1.5 py-0.5 text-[11px] font-mono text-[#E8E1D2]"
                               >
                                 <option value={1}>1×1 (5ft)</option>
                                 <option value={2}>2×2 (10ft)</option>
@@ -788,14 +796,14 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleSaveAssetEdit(asset)}
-                                className="flex-1 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
+                                className="flex-1 py-1 rounded bg-[#547C55] hover:bg-[#547C55]/90 text-[#E8E1D2] text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
                               >
                                 <Check className="w-3 h-3" /> Salvar
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setEditingAssetId(null)}
-                                className="px-2 py-1 rounded bg-zinc-800 text-zinc-300 text-[11px] cursor-pointer"
+                                className="px-2 py-1 rounded bg-[#2C281F] text-[#989080] hover:text-[#E8E1D2] text-[11px] cursor-pointer"
                               >
                                 ✕
                               </button>
@@ -807,13 +815,13 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                               <img
                                 src={asset.dataUrl}
                                 alt={asset.nome}
-                                className="w-11 h-11 rounded-lg object-cover bg-zinc-900 border border-zinc-700 shrink-0"
+                                className="w-11 h-11 rounded-lg object-cover bg-[#211E18] border border-[#373126] shrink-0"
                               />
                               <div className="min-w-0 flex-1">
-                                <div className="text-xs font-semibold text-white truncate">
+                                <div className="text-xs font-semibold text-[#E8E1D2] truncate">
                                   {asset.nome}
                                 </div>
-                                <div className="text-[10px] text-zinc-400 font-mono">
+                                <div className="text-[10px] text-[#989080] font-mono">
                                   {asset.padraoQuadrados || 1}×{asset.padraoQuadrados || 1} ·{' '}
                                   {asset.larguraOriginal}×{asset.alturaOriginal}px
                                 </div>
@@ -821,7 +829,7 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => onOpenSheetById(linkedSheet.id)}
-                                    className="mt-0.5 text-[10px] text-violet-400 hover:underline flex items-center gap-0.5 cursor-pointer"
+                                    className="mt-0.5 text-[10px] text-[#C4A657] hover:text-[#E3CB80] hover:underline flex items-center gap-0.5 cursor-pointer"
                                   >
                                     Abrir Ficha 5e
                                   </button>
@@ -834,7 +842,7 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => onSpawnAssetToMap(asset)}
-                                  className="w-full py-1.5 rounded-lg bg-[#252733] hover:bg-violet-600 text-zinc-200 hover:text-white text-xs font-medium flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                                  className="w-full py-1.5 rounded-lg bg-[#2C281F] hover:bg-[#C4A657] text-[#E8E1D2] hover:text-[#100F0D] border border-[#373126] text-xs font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer"
                                 >
                                   <MapPin className="w-3.5 h-3.5" />
                                   Colocar no Mapa
@@ -843,7 +851,7 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => handleStartEditAsset(asset)}
-                                    className="flex-1 py-1 px-2 rounded bg-zinc-800/90 hover:bg-zinc-700 text-[10px] font-medium text-zinc-300 hover:text-white flex items-center justify-center gap-1 cursor-pointer"
+                                    className="flex-1 py-1 px-2 rounded bg-[#211E18] hover:bg-[#2C281F] border border-[#373126] text-[10px] font-medium text-[#989080] hover:text-[#E8E1D2] flex items-center justify-center gap-1 cursor-pointer"
                                     title={`Editar ou alterar nome de ${asset.nome}`}
                                     aria-label={`Editar ${asset.nome}`}
                                   >
@@ -852,7 +860,7 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => onDeleteAsset(asset.id)}
-                                    className="p-1 rounded bg-zinc-800/90 hover:bg-rose-900/70 text-zinc-400 hover:text-rose-300 cursor-pointer"
+                                    className="p-1 rounded bg-[#211E18] hover:bg-[#843F3A] border border-[#373126] text-[#989080] hover:text-[#E8E1D2] cursor-pointer transition-colors"
                                     title={`Apagar ${asset.nome}`}
                                     aria-label={`Apagar ${asset.nome}`}
                                   >
@@ -861,7 +869,7 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                                 </div>
                               </div>
                             ) : (
-                              <div className="mt-2.5 w-full py-1.5 rounded-lg bg-zinc-900 text-zinc-500 text-[11px] font-medium flex items-center justify-center gap-1">
+                              <div className="mt-2.5 w-full py-1.5 rounded-lg bg-[#211E18] text-[#989080] text-[11px] font-medium flex items-center justify-center gap-1">
                                 <Lock className="w-3 h-3" /> Exclusivo do Mestre
                               </div>
                             )}
@@ -878,21 +886,21 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
 
         {/* Search Input Popover when Search Icon Clicked */}
         {showSearchInput && (
-          <div className="mb-2 w-72 bg-[#1d1e26] border border-zinc-700 rounded-xl p-2 shadow-xl flex items-center gap-2 pointer-events-auto">
-            <Search className="w-4 h-4 text-zinc-400" />
+          <div className="mb-2 w-72 bg-[#211E18]/96 border border-[#373126] rounded-xl p-2 shadow-xl flex items-center gap-2 pointer-events-auto">
+            <Search className="w-4 h-4 text-[#C4A657]" />
             <input
               type="text"
               placeholder="Buscar mapas, tokens, objetos..."
               value={searchQuery}
               onChange={(e) => onChangeSearch(e.target.value)}
               autoFocus
-              className="flex-1 bg-transparent text-xs text-white focus:outline-none"
+              className="flex-1 bg-transparent text-xs text-[#E8E1D2] placeholder-[#989080]/70 focus:outline-none"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => onChangeSearch('')}
-                className="text-zinc-400 hover:text-white"
+                className="text-[#989080] hover:text-[#E8E1D2] cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -902,7 +910,7 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
 
         {/* RollPortal Bottom Pill Bar with Group Separators */}
         <div
-          className="bg-[#232530]/95 backdrop-blur-md border border-zinc-700/80 rounded-2xl px-2.5 py-1.5 shadow-2xl flex items-center gap-1 pointer-events-auto"
+          className="bg-[#211E18]/95 backdrop-blur-md border border-[#373126] rounded-2xl px-2.5 py-1.5 shadow-2xl flex items-center gap-1 pointer-events-auto"
           role="toolbar"
           aria-label="Barra Inferior de Recursos RollPortal"
         >
@@ -914,8 +922,8 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
             aria-label="Buscar recursos"
             className={`p-2 rounded-xl transition-colors cursor-pointer ${
               showSearchInput
-                ? 'bg-violet-600 text-white'
-                : 'text-zinc-300 hover:bg-zinc-700/60 hover:text-white'
+                ? 'bg-[#C4A657] text-[#100F0D]'
+                : 'text-[#E8E1D2] hover:bg-[#2C281F] hover:text-[#E3CB80]'
             }`}
           >
             <Search className="w-4 h-4" />
@@ -934,8 +942,8 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                 aria-label={cat.label}
                 className={`p-2 rounded-xl transition-colors cursor-pointer ${
                   active
-                    ? 'bg-violet-600 text-white'
-                    : 'text-zinc-300 hover:bg-zinc-700/60 hover:text-white'
+                    ? 'bg-[#C4A657] text-[#100F0D]'
+                    : 'text-[#E8E1D2] hover:bg-[#2C281F] hover:text-[#E3CB80]'
                 }`}
               >
                 <Icon className="w-4 h-4" />
@@ -944,7 +952,7 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
           })}
 
           {/* Vertical Divider */}
-          <div className="w-px h-5 bg-zinc-700 mx-1" />
+          <div className="w-px h-5 bg-[#373126] mx-1" />
 
           {/* Group 2: Mounts, Characters, Attachments */}
           {DOCK_CATEGORIES.filter((c) => c.group === 2).map((cat) => {
@@ -959,8 +967,8 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                 aria-label={cat.label}
                 className={`p-2 rounded-xl transition-colors cursor-pointer ${
                   active
-                    ? 'bg-violet-600 text-white'
-                    : 'text-zinc-300 hover:bg-zinc-700/60 hover:text-white'
+                    ? 'bg-[#C4A657] text-[#100F0D]'
+                    : 'text-[#E8E1D2] hover:bg-[#2C281F] hover:text-[#E3CB80]'
                 }`}
               >
                 <Icon className="w-4 h-4" />
@@ -969,7 +977,7 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
           })}
 
           {/* Vertical Divider */}
-          <div className="w-px h-5 bg-zinc-700 mx-1" />
+          <div className="w-px h-5 bg-[#373126] mx-1" />
 
           {/* Group 3: Notes + Quick Upload Trigger (GM Only) */}
           {DOCK_CATEGORIES.filter((c) => c.group === 3).map((cat) => {
@@ -984,8 +992,8 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                 aria-label={cat.label}
                 className={`p-2 rounded-xl transition-colors cursor-pointer ${
                   active
-                    ? 'bg-violet-600 text-white'
-                    : 'text-zinc-300 hover:bg-zinc-700/60 hover:text-white'
+                    ? 'bg-[#C4A657] text-[#100F0D]'
+                    : 'text-[#E8E1D2] hover:bg-[#2C281F] hover:text-[#E3CB80]'
                 }`}
               >
                 <Icon className="w-4 h-4" />
@@ -995,7 +1003,7 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
 
           {isGM && (
             <>
-              <div className="w-px h-5 bg-zinc-700 mx-1" />
+              <div className="w-px h-5 bg-[#373126] mx-1" />
               <button
                 type="button"
                 onClick={() => {
@@ -1004,7 +1012,7 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                 }}
                 title="Criar pasta ou importar ativo (Apenas Mestre)"
                 aria-label="Criar pasta ou importar ativo"
-                className="p-2 rounded-xl text-zinc-300 hover:bg-zinc-700/60 hover:text-white transition-colors cursor-pointer"
+                className="p-2 rounded-xl text-[#C4A657] hover:bg-[#2C281F] hover:text-[#E3CB80] transition-colors cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
               </button>
@@ -1013,47 +1021,47 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
         </div>
       </div>
 
-      {/* FULL OWLBEAR RODEO STYLE "SCENES" MAP IMPORTER & AUTO-ASPECT GRID MODAL */}
+      {/* FULL ROLLPORTAL "CENAS" MAP IMPORTER & AUTO-ASPECT GRID MODAL */}
       {isGM && sceneModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#100F0D]/85 backdrop-blur-sm flex items-center justify-center p-4"
           role="dialog"
           aria-label="Configurador de Cena e Grade RollPortal"
         >
           <form
             onSubmit={handleConfirmSceneModal}
-            className="w-full max-w-5xl h-[82vh] max-h-[760px] bg-[#1e202b] border border-zinc-700/90 rounded-3xl shadow-2xl overflow-hidden flex flex-col md:flex-row text-zinc-100"
+            className="w-full max-w-5xl h-[82vh] max-h-[760px] bg-[#211E18] border border-[#373126] rounded-3xl shadow-2xl overflow-hidden flex flex-col md:flex-row text-[#E8E1D2]"
           >
             {/* LEFT/CENTER INTERACTIVE PREVIEW WITH FLOATING AUTO-ASPECT BAR */}
-            <div className="flex-1 bg-[#171821] relative flex flex-col overflow-hidden">
+            <div className="flex-1 bg-[#100F0D] relative flex flex-col overflow-hidden">
               {/* Top Header Bar inside Preview */}
-              <div className="flex items-center justify-between px-6 py-3.5 border-b border-zinc-800/80 bg-[#1b1d27]">
+              <div className="flex items-center justify-between px-6 py-3.5 border-b border-[#373126] bg-[#211E18]">
                 <div className="flex items-center gap-6">
-                  <span className="text-xs font-bold uppercase tracking-widest text-violet-400 border-b-2 border-violet-500 pb-1">
-                    {editingExistingSceneId ? 'EDITAR CENA' : 'NEW SCENE'}
+                  <span className="text-xs font-bold uppercase tracking-widest text-[#C4A657] border-b-2 border-[#C4A657] pb-1">
+                    {editingExistingSceneId ? 'EDITAR CENA' : 'NOVA CENA'}
                   </span>
-                  <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-                    PROPORÇÃO AUTOMÁTICA OWLBEAR
+                  <span className="text-xs font-semibold uppercase tracking-wider text-[#989080]">
+                    PROPORÇÃO AUTOMÁTICA ROLLPORTAL
                   </span>
                 </div>
-                <span className="text-lg font-bold text-white tracking-tight">Scenes</span>
+                <span className="text-lg font-bold text-[#E8E1D2] tracking-tight">Cenas</span>
               </div>
 
-              {/* Owlbear Floating Top Dimension Pill: [|=] [T] -> Width 🔒 ↓ Height [↺] */}
-              <div className="mt-4 mx-auto z-20 bg-[#262836]/95 border border-zinc-700/90 rounded-full px-4 py-1.5 shadow-2xl flex items-center gap-3">
+              {/* Floating Top Dimension Pill: [|=] [T] -> Width 🔒 ↓ Height [↺] */}
+              <div className="mt-4 mx-auto z-20 bg-[#211E18]/95 border border-[#373126] rounded-full px-4 py-1.5 shadow-2xl flex items-center gap-3">
                 <span
-                  className="text-xs font-mono text-zinc-400 flex items-center gap-1.5"
+                  className="text-xs font-mono text-[#989080] flex items-center gap-1.5"
                   title="Alinhamento de colunas e linhas"
                 >
                   <span>|≡</span>
                   <span>┬</span>
                 </span>
 
-                <div className="w-px h-4 bg-zinc-700" />
+                <div className="w-px h-4 bg-[#373126]" />
 
                 {/* Width Input (→) */}
-                <label className="flex items-center gap-1.5 text-xs font-mono text-zinc-200">
-                  <span className="text-zinc-400">→</span>
+                <label className="flex items-center gap-1.5 text-xs font-mono text-[#E8E1D2]">
+                  <span className="text-[#989080]">→</span>
                   <input
                     type="number"
                     min={2}
@@ -1062,7 +1070,7 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                     aria-label="Largura do Mapa em Quadrados"
                     value={mapWidthSquares}
                     onChange={(e) => handleWidthSquaresChange(Number(e.target.value))}
-                    className="w-16 bg-[#181922] border border-zinc-700 focus:border-violet-500 rounded-lg px-2 py-0.5 text-center font-mono font-bold text-white focus:outline-none"
+                    className="w-16 bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-lg px-2 py-0.5 text-center font-mono font-bold text-[#E8E1D2] focus:outline-none"
                   />
                 </label>
 
@@ -1078,8 +1086,8 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                   }
                   className={`p-1.5 rounded-full transition-colors cursor-pointer ${
                     aspectLocked
-                      ? 'bg-violet-600/30 text-violet-300 border border-violet-500/50'
-                      : 'bg-zinc-800 text-zinc-400 hover:text-white'
+                      ? 'bg-[#C4A657]/25 text-[#E3CB80] border border-[#C4A657]'
+                      : 'bg-[#2C281F] text-[#989080] hover:text-[#E8E1D2]'
                   }`}
                 >
                   {aspectLocked ? (
@@ -1090,8 +1098,8 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                 </button>
 
                 {/* Height Input (↓) */}
-                <label className="flex items-center gap-1.5 text-xs font-mono text-zinc-200">
-                  <span className="text-zinc-400">↓</span>
+                <label className="flex items-center gap-1.5 text-xs font-mono text-[#E8E1D2]">
+                  <span className="text-[#989080]">↓</span>
                   <input
                     type="number"
                     min={2}
@@ -1100,18 +1108,18 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                     aria-label="Altura do Mapa em Quadrados"
                     value={mapHeightSquares}
                     onChange={(e) => handleHeightSquaresChange(Number(e.target.value))}
-                    className="w-16 bg-[#181922] border border-zinc-700 focus:border-violet-500 rounded-lg px-2 py-0.5 text-center font-mono font-bold text-white focus:outline-none"
+                    className="w-16 bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-lg px-2 py-0.5 text-center font-mono font-bold text-[#E8E1D2] focus:outline-none"
                   />
                 </label>
 
-                <div className="w-px h-4 bg-zinc-700" />
+                <div className="w-px h-4 bg-[#373126]" />
 
                 {/* Reset Dimensions Button (↺) */}
                 <button
                   type="button"
                   onClick={handleResetDimensions}
                   title="Restaurar proporção original detectada"
-                  className="p-1 text-zinc-400 hover:text-white transition-colors cursor-pointer"
+                  className="p-1 text-[#989080] hover:text-[#E3CB80] transition-colors cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                 </button>
@@ -1120,7 +1128,7 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
               {/* Center Map Image + Live SVG Grid Overlay Preview */}
               <div className="flex-1 flex items-center justify-center p-6 overflow-hidden">
                 <div
-                  className="relative max-w-full max-h-full rounded-xl overflow-hidden shadow-2xl border border-zinc-700/80 bg-[#12131a]"
+                  className="relative max-w-full max-h-full rounded-xl overflow-hidden shadow-2xl border border-[#373126] bg-[#100F0D]"
                   style={{
                     aspectRatio: `${mapWidthSquares} / ${mapHeightSquares}`,
                     width: 'min(100%, 560px)',
@@ -1133,7 +1141,7 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                       className="w-full h-full object-cover select-none pointer-events-none"
                     />
                   ) : (
-                    <div className="w-full h-full flex items-center justify-center text-xs text-zinc-500 font-mono">
+                    <div className="w-full h-full flex items-center justify-center text-xs text-[#989080] font-mono">
                       Grade Tática ({mapWidthSquares} × {mapHeightSquares})
                     </div>
                   )}
@@ -1173,63 +1181,63 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
               </div>
 
               {/* Bottom Helper Pill inside Preview */}
-              <div className="mb-4 mx-auto bg-[#262836]/95 border border-zinc-700/80 rounded-full px-4 py-1.5 text-[11px] text-zinc-300 font-mono flex items-center gap-2 shadow-xl">
+              <div className="mb-4 mx-auto bg-[#211E18]/95 border border-[#373126] rounded-full px-4 py-1.5 text-[11px] text-[#E8E1D2] font-mono flex items-center gap-2 shadow-xl">
                 <span>
                   {mapWidthSquares} × {mapHeightSquares} quadrados
                 </span>
-                <span>·</span>
-                <span className="text-violet-300">
+                <span className="text-[#989080]">·</span>
+                <span className="text-[#E3CB80]">
                   {aspectLocked ? '🔒 Altura/Largura Automática Ativa' : '🔓 Proporção Manual'}
                 </span>
               </div>
             </div>
 
-            {/* RIGHT SIDEBAR CONTROLS (EXACT OWLBEAR SCENE CONTROLS) */}
-            <div className="w-full md:w-80 bg-[#222430] border-l border-zinc-800 p-5 flex flex-col justify-between overflow-y-auto">
+            {/* RIGHT SIDEBAR CONTROLS */}
+            <div className="w-full md:w-80 bg-[#211E18] border-l border-[#373126] p-5 flex flex-col justify-between overflow-y-auto">
               <div className="space-y-4">
                 {/* Name Field */}
                 <div>
-                  <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
-                    Name
+                  <label className="block text-[11px] font-semibold text-[#989080] mb-1">
+                    Nome da Cena
                   </label>
                   <input
                     type="text"
                     value={sceneName}
                     onChange={(e) => setSceneName(e.target.value)}
                     placeholder="Nome do Mapa..."
-                    className="w-full bg-[#171821] border border-violet-500/80 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+                    className="w-full bg-[#100F0D] border border-[#C4A657]/80 rounded-xl px-3 py-2 text-xs text-[#E8E1D2] focus:outline-none focus:border-[#E3CB80]"
                   />
                 </div>
 
                 {/* Lossless Quality Bar */}
-                <div className="bg-[#171821] border border-zinc-800 rounded-xl p-3">
+                <div className="bg-[#100F0D] border border-[#373126] rounded-xl p-3">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-zinc-300 font-medium">Qualidade Original</span>
-                    <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-mono text-[10px]">
+                    <span className="text-[#E8E1D2] font-medium">Qualidade Original</span>
+                    <span className="px-2 py-0.5 rounded bg-[#547C55]/20 text-[#E8E1D2] border border-[#547C55]/50 font-mono text-[10px]">
                       Sem Perda (100%)
                     </span>
                   </div>
                   <div className="mt-2 flex items-center justify-between text-[10px] font-mono">
-                    <span className="text-emerald-400">lossless {sceneFileSizeKb} kB</span>
-                    <span className="text-amber-400">resolução nativa</span>
+                    <span className="text-[#547C55]">lossless {sceneFileSizeKb} kB</span>
+                    <span className="text-[#C4A657]">resolução nativa</span>
                   </div>
-                  <div className="mt-1 h-1.5 w-full rounded-full bg-gradient-to-r from-emerald-500 to-amber-400" />
+                  <div className="mt-1 h-1.5 w-full rounded-full bg-gradient-to-r from-[#547C55] to-[#C4A657]" />
                 </div>
 
                 {/* Grid Controls Section */}
-                <div className="space-y-3 pt-1 border-t border-zinc-800">
-                  <div className="text-xs font-bold text-zinc-200">Grid Controls</div>
+                <div className="space-y-3 pt-1 border-t border-[#373126]">
+                  <div className="text-xs font-bold text-[#E8E1D2]">Controles da Grade</div>
 
                   {/* Color & Opacity */}
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <span className="block text-[11px] text-zinc-400 mb-1.5">Color</span>
+                      <span className="block text-[11px] text-[#989080] mb-1.5">Cor</span>
                       <div className="flex items-center gap-2">
                         {[
-                          { c: '#000000', label: 'Preto' },
-                          { c: '#ffffff', label: 'Branco' },
-                          { c: '#f97316', label: 'Laranja' },
-                          { c: '#a855f7', label: 'Arcano' },
+                          { c: '#100F0D', label: 'Preto Quente' },
+                          { c: '#E8E1D2', label: 'Marfim' },
+                          { c: '#C4A657', label: 'Ouro Envelhecido' },
+                          { c: '#E3CB80', label: 'Ouro Claro' },
                         ].map((item) => (
                           <button
                             key={item.c}
@@ -1239,8 +1247,8 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                             style={{ backgroundColor: item.c }}
                             className={`w-5 h-5 rounded-full border cursor-pointer ${
                               gridColor === item.c
-                                ? 'ring-2 ring-violet-400 border-white scale-110'
-                                : 'border-zinc-600'
+                                ? 'ring-2 ring-[#E3CB80] border-[#E8E1D2] scale-110'
+                                : 'border-[#373126]'
                             }`}
                           />
                         ))}
@@ -1248,8 +1256,8 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                     </div>
 
                     <div>
-                      <span className="block text-[11px] text-zinc-400 mb-1.5">
-                        Opacity ({Math.round(gridOpacity * 100)}%)
+                      <span className="block text-[11px] text-[#989080] mb-1.5">
+                        Opacidade ({Math.round(gridOpacity * 100)}%)
                       </span>
                       <input
                         type="range"
@@ -1258,7 +1266,7 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                         step={0.05}
                         value={gridOpacity}
                         onChange={(e) => setGridOpacity(Number(e.target.value))}
-                        className="w-full accent-violet-500 cursor-pointer"
+                        className="w-full accent-[#C4A657] cursor-pointer"
                       />
                     </div>
                   </div>
@@ -1266,17 +1274,17 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                   {/* Grid Size, Line Width & Snapping */}
                   <div className="grid grid-cols-3 gap-2 items-end">
                     <div>
-                      <label className="block text-[11px] text-zinc-400 mb-1">Grid Size</label>
+                      <label className="block text-[11px] text-[#989080] mb-1">Escala</label>
                       <input
                         type="text"
                         value={gridScaleLabel}
                         onChange={(e) => setGridScaleLabel(e.target.value)}
-                        className="w-full bg-[#171821] border border-zinc-700 rounded-xl px-2.5 py-1.5 text-xs font-mono text-white"
+                        className="w-full bg-[#100F0D] border border-[#373126] rounded-xl px-2.5 py-1.5 text-xs font-mono text-[#E8E1D2]"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] text-zinc-400 mb-1">Line Width</label>
-                      <div className="flex items-center bg-[#171821] border border-zinc-700 rounded-xl px-2 py-1.5">
+                      <label className="block text-[11px] text-[#989080] mb-1">Espessura</label>
+                      <div className="flex items-center bg-[#100F0D] border border-[#373126] rounded-xl px-2 py-1.5">
                         <input
                           type="number"
                           min={1}
@@ -1284,20 +1292,20 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                           step={0.5}
                           value={gridLineWidthPx}
                           onChange={(e) => setGridLineWidthPx(Number(e.target.value) || 2)}
-                          className="w-full bg-transparent text-xs font-mono text-white focus:outline-none"
+                          className="w-full bg-transparent text-xs font-mono text-[#E8E1D2] focus:outline-none"
                         />
-                        <span className="text-[10px] text-zinc-500 font-mono">px</span>
+                        <span className="text-[10px] text-[#989080] font-mono">px</span>
                       </div>
                     </div>
                     <div>
-                      <label className="block text-[11px] text-zinc-400 mb-1">Snapping</label>
+                      <label className="block text-[11px] text-[#989080] mb-1">Encaixe</label>
                       <button
                         type="button"
                         onClick={() => setSnappingEnabled((p) => !p)}
                         className={`w-full py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
                           snappingEnabled
-                            ? 'bg-violet-600/30 border-violet-500 text-violet-200'
-                            : 'bg-[#171821] border-zinc-700 text-zinc-400'
+                            ? 'bg-[#C4A657]/25 border-[#C4A657] text-[#E3CB80]'
+                            : 'bg-[#100F0D] border-[#373126] text-[#989080]'
                         }`}
                       >
                         {snappingEnabled ? 'Ligado' : 'Livre'}
@@ -1308,8 +1316,8 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                   {/* Grid Type & Line Type */}
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <span className="block text-[11px] text-zinc-400 mb-1">Grid Type</span>
-                      <div className="grid grid-cols-4 bg-[#171821] p-1 rounded-xl border border-zinc-800 gap-1">
+                      <span className="block text-[11px] text-[#989080] mb-1">Tipo Grade</span>
+                      <div className="grid grid-cols-4 bg-[#100F0D] p-1 rounded-xl border border-[#373126] gap-1">
                         {(
                           [
                             { id: 'square', icon: Grid },
@@ -1326,8 +1334,8 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                               onClick={() => setGridType(gt.id)}
                               className={`p-1.5 rounded-lg flex items-center justify-center cursor-pointer ${
                                 gridType === gt.id
-                                  ? 'bg-zinc-700 text-white'
-                                  : 'text-zinc-500 hover:text-zinc-300'
+                                  ? 'bg-[#C4A657] text-[#100F0D]'
+                                  : 'text-[#989080] hover:text-[#E8E1D2]'
                               }`}
                             >
                               <GIcon className="w-3.5 h-3.5" />
@@ -1338,8 +1346,8 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                     </div>
 
                     <div>
-                      <span className="block text-[11px] text-zinc-400 mb-1">Line Type</span>
-                      <div className="grid grid-cols-3 bg-[#171821] p-1 rounded-xl border border-zinc-800 gap-1">
+                      <span className="block text-[11px] text-[#989080] mb-1">Linha</span>
+                      <div className="grid grid-cols-3 bg-[#100F0D] p-1 rounded-xl border border-[#373126] gap-1">
                         {(
                           [
                             { id: 'solid', label: '—' },
@@ -1353,8 +1361,8 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                             onClick={() => setLineType(lt.id)}
                             className={`py-1 rounded-lg text-xs font-mono cursor-pointer ${
                               lineType === lt.id
-                                ? 'bg-zinc-700 text-white'
-                                : 'text-zinc-500 hover:text-zinc-300'
+                                ? 'bg-[#C4A657] text-[#100F0D] font-bold'
+                                : 'text-[#989080] hover:text-[#E8E1D2]'
                             }`}
                           >
                             {lt.label}
@@ -1366,11 +1374,11 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
 
                   {/* Measurement */}
                   <div>
-                    <label className="block text-[11px] text-zinc-400 mb-1">Measurement</label>
+                    <label className="block text-[11px] text-[#989080] mb-1">Medição</label>
                     <select
                       value={measurementMode}
                       onChange={(e) => setMeasurementMode(e.target.value)}
-                      className="w-full bg-[#171821] border border-zinc-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+                      className="w-full bg-[#100F0D] border border-[#373126] rounded-xl px-3 py-2 text-xs text-[#E8E1D2] focus:outline-none focus:border-[#C4A657]"
                     >
                       <option value="Chessboard (D&D 5e)">Chessboard (D&D 5e)</option>
                       <option value="Euclidean">Euclidean (Real)</option>
@@ -1380,17 +1388,17 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                 </div>
 
                 {/* Fog Controls Section */}
-                <div className="space-y-2 pt-2 border-t border-zinc-800">
-                  <div className="text-xs font-bold text-zinc-200">Fog Controls</div>
-                  <span className="block text-[11px] text-zinc-400">Filled (Névoa de Guerra)</span>
-                  <div className="grid grid-cols-2 bg-[#171821] p-1 rounded-xl border border-zinc-800 gap-1">
+                <div className="space-y-2 pt-2 border-t border-[#373126]">
+                  <div className="text-xs font-bold text-[#E8E1D2]">Névoa de Guerra</div>
+                  <span className="block text-[11px] text-[#989080]">Preenchimento Inicial</span>
+                  <div className="grid grid-cols-2 bg-[#100F0D] p-1 rounded-xl border border-[#373126] gap-1">
                     <button
                       type="button"
                       onClick={() => setFogFilled(false)}
                       className={`py-1.5 rounded-lg text-xs flex items-center justify-center gap-1 cursor-pointer ${
                         !fogFilled
-                          ? 'bg-zinc-700 text-white'
-                          : 'text-zinc-400 hover:text-white'
+                          ? 'bg-[#2C281F] text-[#E8E1D2] font-semibold'
+                          : 'text-[#989080] hover:text-[#E8E1D2]'
                       }`}
                     >
                       <EyeOff className="w-3.5 h-3.5" /> Desligada
@@ -1400,8 +1408,8 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                       onClick={() => setFogFilled(true)}
                       className={`py-1.5 rounded-lg text-xs flex items-center justify-center gap-1 cursor-pointer ${
                         fogFilled
-                          ? 'bg-violet-600 text-white'
-                          : 'text-zinc-400 hover:text-white'
+                          ? 'bg-[#C4A657] text-[#100F0D] font-bold'
+                          : 'text-[#989080] hover:text-[#E8E1D2]'
                       }`}
                     >
                       <CloudFog className="w-3.5 h-3.5" /> Preenchida
@@ -1410,28 +1418,28 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                 </div>
 
                 {/* Manual Wall Collision & Interactive Doors Section */}
-                <div className="space-y-2 pt-2 border-t border-zinc-800">
+                <div className="space-y-2 pt-2 border-t border-[#373126]">
                   <div className="flex items-center justify-between">
-                    <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                    <div className="text-xs font-bold text-[#E3CB80] flex items-center gap-1.5">
                       <BrickWall className="w-3.5 h-3.5" />
                       Colisão de Paredes & Portas
                     </div>
-                    <span className="text-[10px] font-mono text-zinc-400">
+                    <span className="text-[10px] font-mono text-[#989080]">
                       {modalWalls.length} segs
                     </span>
                   </div>
-                  <span className="block text-[10px] text-zinc-400 leading-relaxed">
+                  <span className="block text-[10px] text-[#989080] leading-relaxed">
                     Bloqueia passagem de tokens, luz e sombra nas paredes e portas fechadas desenhadas manualmente pelo Mestre.
                   </span>
-                  <div className="grid grid-cols-2 bg-[#171821] p-1 rounded-xl border border-zinc-800 gap-1">
+                  <div className="grid grid-cols-2 bg-[#100F0D] p-1 rounded-xl border border-[#373126] gap-1">
                     <button
                       type="button"
                       data-testid="scene-modal-wall-collision-off"
                       onClick={() => setWallCollisionEnabled(false)}
                       className={`py-1.5 rounded-lg text-xs flex items-center justify-center gap-1 cursor-pointer ${
                         !wallCollisionEnabled
-                          ? 'bg-zinc-700 text-white'
-                          : 'text-zinc-400 hover:text-white'
+                          ? 'bg-[#2C281F] text-[#E8E1D2] font-semibold'
+                          : 'text-[#989080] hover:text-[#E8E1D2]'
                       }`}
                     >
                       Desativado
@@ -1440,10 +1448,10 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                       type="button"
                       data-testid="scene-modal-wall-collision-on"
                       onClick={() => setWallCollisionEnabled(true)}
-                      className={`py-1.5 rounded-lg text-xs flex items-center justify-center gap-1 cursor-pointer font-semibold ${
+                      className={`py-1.5 rounded-lg text-xs flex items-center justify-center gap-1 cursor-pointer font-bold ${
                         wallCollisionEnabled
-                          ? 'bg-amber-500 text-zinc-950'
-                          : 'text-zinc-400 hover:text-white'
+                          ? 'bg-[#C4A657] text-[#100F0D]'
+                          : 'text-[#989080] hover:text-[#E8E1D2]'
                       }`}
                     >
                       <BrickWall className="w-3.5 h-3.5" /> Ativado
@@ -1455,7 +1463,7 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
                       <button
                         type="button"
                         onClick={() => setModalWalls([])}
-                        className="py-1.5 px-2.5 rounded-lg bg-zinc-800 hover:bg-rose-900/50 text-[10px] font-semibold text-zinc-300 hover:text-rose-300 cursor-pointer"
+                        className="py-1.5 px-2.5 rounded-lg bg-[#2C281F] hover:bg-[#843F3A] text-[10px] font-semibold text-[#E8E1D2] cursor-pointer transition-colors"
                         title="Limpar todas as paredes desta cena"
                       >
                         Limpar Paredes ({modalWalls.length})
@@ -1466,19 +1474,19 @@ export const BottomOwlbearDock: React.FC<BottomOwlbearDockProps> = ({
               </div>
 
               {/* Bottom Action Buttons (IMPORT / Cancel) */}
-              <div className="pt-4 mt-4 border-t border-zinc-800 flex items-center gap-2">
+              <div className="pt-4 mt-4 border-t border-[#373126] flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setSceneModalOpen(false)}
-                  className="px-3.5 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-300 cursor-pointer"
+                  className="px-3.5 py-2.5 rounded-xl bg-[#2C281F] hover:bg-[#373126] text-xs font-semibold text-[#E8E1D2] cursor-pointer transition-colors"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 rounded-xl bg-violet-500 hover:bg-violet-400 text-xs font-bold uppercase tracking-wider text-white shadow-lg cursor-pointer"
+                  className="flex-1 py-2.5 rounded-xl bg-[#C4A657] hover:bg-[#E3CB80] text-xs font-bold uppercase tracking-wider text-[#100F0D] shadow-lg cursor-pointer transition-colors"
                 >
-                  {editingExistingSceneId ? 'SALVAR GRADE' : 'IMPORT'}
+                  {editingExistingSceneId ? 'SALVAR GRADE' : 'IMPORTAR'}
                 </button>
               </div>
             </div>

@@ -542,10 +542,12 @@ export const SVG_CAMPAIGN_COVER = `data:image/svg+xml;utf8,${encodeURIComponent(
 </svg>
 `)}`;
 
+export const DEFAULT_CAMPAIGN_COVER_URL = '/assets/rollportal-default-cover.webp';
+
 export const INITIAL_CAMPAIGN_STATE: CampaignState = {
   id: 'camp-rollportal',
   nomeCampanha: 'Crônicas de Tarsakh: O Santuário Crepuscular',
-  capaCampanhaUrl: SVG_CAMPAIGN_COVER,
+  capaCampanhaUrl: DEFAULT_CAMPAIGN_COVER_URL,
   codigoSala: 'RPT-5E26',
   calendarioFantasia: 'Tarsakh : 23',
   cenaAtivaId: 'scene-crypt',

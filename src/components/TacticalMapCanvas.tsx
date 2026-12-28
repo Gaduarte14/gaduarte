@@ -1,45 +1,35 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Flame,
-  Eye,
   EyeOff,
   Trash2,
-  BookOpen,
-  Heart,
-  Lock,
-  Unlock,
-  Edit3,
-  Sparkles,
   Plus,
   Minus,
   DoorOpen,
   DoorClosed,
-  BrickWall,
+  Move,
 } from 'lucide-react';
 import type {
   CharacterSheet,
   ExploredFogCircle,
+  FogPolygon,
   MapDrawing,
   MapScene,
   MapToken,
   MapWallSegment,
 } from '../types/vtt.ts';
 import {
-  DND_CONDITIONS,
   buildSmoothFalloffGradientStops,
   computeDynamicTokenVisionCircles,
   computePlayerExploredMemoryCircles,
   computeVisibilityPolygon,
   getBlockingWallsPx,
   getConditionMeta,
-  hasConditionInList,
   isPlayerTokenTouchingDoor,
   isTokenInsideFog,
   recordTokenFogMemoryPath,
   recordTokenFogMemoryStep,
   resolveTokenMovementWithWalls,
-  snapPointToExistingWallEndpoints,
-  toggleConditionInList,
 } from '../utils/dndRules.ts';
 import {
   DEFAULT_WALL_PENCIL_CONFIG,
@@ -58,6 +48,26 @@ import {
   stepTokenInterpolation,
   type LiveTokenDragPacket,
 } from '../utils/liveTokenSync.ts';
+import {
+  DEFAULT_MAP_TEXT_STYLE,
+  createMapTextDrawing,
+  normalizeMapTextStyle,
+  type MapTextStyleConfig,
+} from '../utils/tabletopPolish.ts';
+import { MapTextStyleToolbar } from './MapTextStyleToolbar.tsx';
+import { TokenContextMenu } from './TokenContextMenu.tsx';
+import { TokenInfoPopover } from './TokenInfoPopover.tsx';
+import { FogToolOverlay, type FogBrushMode } from './FogToolOverlay.tsx';
+import {
+  computePolygonBounds,
+  evaluateBaseFogAtPoint,
+  evaluateFogPencilClosure,
+  hasActiveFogCoverage,
+  mergeFogPencilStroke,
+  moveWallEndpointFree,
+  normalizeFogRect,
+  translateWallSegmentFree,
+} from '../utils/tacticalControlsEngine.ts';
 
 export type ActiveMapTool =
   | 'hand'
@@ -82,6 +92,8 @@ interface TacticalMapCanvasProps {
   remoteLiveDrags?: Record<string, LiveTokenDragPacket>;
   fpsMode?: FpsMode;
   activeTool: ActiveMapTool;
+  sidebarOpen?: boolean;
+  playersPanelOpen?: boolean;
   zoom: number;
   pan: { x: number; y: number };
   onChangePan: (pan: { x: number; y: number }) => void;
@@ -108,20 +120,28 @@ interface TacticalMapCanvasProps {
   onUndoWallBatch?: () => void;
   onToggleDoorSegment?: (segmentId: string) => void;
   onDeleteWallSegment?: (segmentId: string) => void;
+  currentUserName?: string;
   onOpenSheet: (sheetId: string) => void;
   onAddDrawing: (drawing: MapDrawing) => void;
+  onUpdateDrawing?: (drawing: MapDrawing) => void;
+  onDeleteDrawing?: (drawingId: string) => void;
+  onChangeActiveTool?: (tool: ActiveMapTool) => void;
   onToggleSceneFog: () => void;
+  onAddFogArea?: (area: FogPolygon) => void;
+  onDeleteFogArea?: (areaId: string) => void;
+  onUndoFogArea?: () => void;
+  onClearFogAreas?: () => void;
 }
 
 function hexColorToRgbString(hex: string): string {
-  const clean = (hex || '#f59e0b').replace('#', '').trim();
+  const clean = (hex || '#C4A657').replace('#', '').trim();
   if (clean.length === 6) {
-    const r = parseInt(clean.slice(0, 2), 16) || 245;
-    const g = parseInt(clean.slice(2, 4), 16) || 158;
-    const b = parseInt(clean.slice(4, 6), 16) || 11;
+    const r = parseInt(clean.slice(0, 2), 16) || 196;
+    const g = parseInt(clean.slice(2, 4), 16) || 166;
+    const b = parseInt(clean.slice(4, 6), 16) || 87;
     return `${r}, ${g}, ${b}`;
   }
-  return '245, 158, 11';
+  return '196, 166, 87';
 }
 
 export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
@@ -133,6 +153,8 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
   remoteLiveDrags = {},
   fpsMode = 'unlimited',
   activeTool,
+  sidebarOpen = true,
+  playersPanelOpen = true,
   zoom,
   pan,
   onChangePan,
@@ -152,11 +174,21 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
   onUndoWallBatch,
   onToggleDoorSegment,
   onDeleteWallSegment,
+  currentUserName = 'Mesa',
   onOpenSheet,
   onAddDrawing,
+  onUpdateDrawing,
+  onDeleteDrawing,
+  onChangeActiveTool,
+  onToggleSceneFog,
+  onAddFogArea,
+  onDeleteFogArea,
+  onUndoFogArea,
+  onClearFogAreas,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const fogCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const baseFogCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const memoryCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const rafMoveRef = useRef<number | null>(null);
   const tokenDomNodesRef = useRef<Record<string, HTMLDivElement | null>>({});
@@ -232,8 +264,53 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
     data: Uint8ClampedArray;
   } | null>(null);
 
-  // Quick condition popover on selected token HUD
-  const [showHudConditions, setShowHudConditions] = useState(false);
+  // Live free (non-grid-snapping) endpoint/segment dragging state for concluded walls & doors
+  const [liveWallEdit, setLiveWallEdit] = useState<{
+    wallId: string;
+    mode: 'start' | 'end' | 'move';
+    startGridX: number;
+    startGridY: number;
+    origWalls: MapWallSegment[];
+    currentWalls: MapWallSegment[];
+  } | null>(null);
+  const liveWallEditRef = useRef<{
+    wallId: string;
+    mode: 'start' | 'end' | 'move';
+    startGridX: number;
+    startGridY: number;
+    origWalls: MapWallSegment[];
+    currentWalls: MapWallSegment[];
+  } | null>(null);
+
+  // Owlbear-style manual area fog tool state (defaults to freehand Lápis Circular with mandatory tip-closure)
+  const [fogBrushMode, setFogBrushMode] = useState<FogBrushMode>('add-pencil');
+  const [fogRectDraft, setFogRectDraft] = useState<{
+    startX: number;
+    startY: number;
+    endX: number;
+    endY: number;
+    revelado: boolean;
+  } | null>(null);
+  const fogRectDraftRef = useRef<{
+    startX: number;
+    startY: number;
+    endX: number;
+    endY: number;
+    revelado: boolean;
+  } | null>(null);
+  const [fogPolyPoints, setFogPolyPoints] = useState<{ x: number; y: number }[]>([]);
+  const [fogPolyCursor, setFogPolyCursor] = useState<{ x: number; y: number } | null>(null);
+  const [fogPencilPoints, setFogPencilPoints] = useState<{ x: number; y: number }[]>([]);
+  const [activeFogPencilStroke, setActiveFogPencilStroke] = useState<{ x: number; y: number }[]>([]);
+  const activeFogPencilStrokeRef = useRef<{ x: number; y: number }[]>([]);
+  const fogPencilPointsRef = useRef<{ x: number; y: number }[]>([]);
+  useEffect(() => {
+    fogPencilPointsRef.current = fogPencilPoints;
+  }, [fogPencilPoints]);
+
+  // Right-click vertical context menu & side-anchored "Ver informação" popover for tokens
+  const [contextMenuTokenId, setContextMenuTokenId] = useState<string | null>(null);
+  const [infoPopoverTokenId, setInfoPopoverTokenId] = useState<string | null>(null);
 
   // Ruler measurement state
   const [measurePoints, setMeasurePoints] = useState<{
@@ -245,6 +322,178 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
 
   // Freehand drawing state
   const [currentStroke, setCurrentStroke] = useState<{ x: number; y: number }[]>([]);
+
+  // Interactive Tactical Map Text Tool state
+  const [selectedTextId, setSelectedTextId] = useState<string | null>(null);
+  const [draftTextStyle, setDraftTextStyle] = useState<MapTextStyleConfig>(DEFAULT_MAP_TEXT_STYLE);
+  const [focusTextInputTrigger, setFocusTextInputTrigger] = useState<number>(0);
+  const [draggingText, setDraggingText] = useState<{
+    id: string;
+    offsetX: number;
+    offsetY: number;
+    liveX: number;
+    liveY: number;
+  } | null>(null);
+  const draggingTextRef = useRef<{
+    id: string;
+    offsetX: number;
+    offsetY: number;
+    liveX: number;
+    liveY: number;
+  } | null>(null);
+
+  const selectedTextDrawing = useMemo(
+    () =>
+      selectedTextId
+        ? scene.desenhos.find((d) => d.id === selectedTextId && d.tipo === 'text') || null
+        : null,
+    [scene.desenhos, selectedTextId]
+  );
+
+  // Sync draft style whenever a different text item is selected
+  useEffect(() => {
+    if (selectedTextDrawing) {
+      setDraftTextStyle(normalizeMapTextStyle(selectedTextDrawing));
+    }
+  }, [selectedTextDrawing?.id]);
+
+  // Clear text selection if switching to another non-hand/non-text tool or selecting a token
+  useEffect(() => {
+    if (selectedTokenId) {
+      setSelectedTextId(null);
+    }
+  }, [selectedTokenId]);
+
+  useEffect(() => {
+    if (activeTool === 'text') {
+      onSelectToken(null);
+      setContextMenuTokenId(null);
+      setInfoPopoverTokenId(null);
+    } else if (activeTool !== 'hand' && activeTool !== 'select') {
+      setSelectedTextId(null);
+      setContextMenuTokenId(null);
+      setInfoPopoverTokenId(null);
+    }
+    if (activeTool !== 'fog') {
+      setFogRectDraft(null);
+      fogRectDraftRef.current = null;
+      setFogPolyPoints([]);
+      setFogPolyCursor(null);
+      setFogPencilPoints([]);
+      fogPencilPointsRef.current = [];
+      setActiveFogPencilStroke([]);
+      activeFogPencilStrokeRef.current = [];
+    }
+  }, [activeTool, onSelectToken]);
+
+  const fogPencilCloseTolerancePx = Math.max(20, 28 / Math.max(0.45, zoom));
+  const fogPencilDisplayPoints = useMemo(() => {
+    if (activeFogPencilStroke.length > 0) {
+      return mergeFogPencilStroke(
+        fogPencilPoints,
+        activeFogPencilStroke,
+        Math.max(32, 44 / Math.max(0.45, zoom))
+      );
+    }
+    return fogPencilPoints;
+  }, [fogPencilPoints, activeFogPencilStroke, zoom]);
+
+  const fogPencilClosure = useMemo(
+    () => evaluateFogPencilClosure(fogPencilDisplayPoints, fogPencilCloseTolerancePx),
+    [fogPencilDisplayPoints, fogPencilCloseTolerancePx]
+  );
+
+  // Keyboard Escape / Delete / Enter support for map text, token popovers, and fog polygons/pencil
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      const target = ev.target as HTMLElement | null;
+      const isEditingInput =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (ev.key === 'Escape') {
+        if (contextMenuTokenId || infoPopoverTokenId) {
+          setContextMenuTokenId(null);
+          setInfoPopoverTokenId(null);
+        }
+        if (fogPolyPoints.length > 0) {
+          setFogPolyPoints([]);
+          setFogPolyCursor(null);
+        }
+        if (fogPencilPoints.length > 0 || activeFogPencilStrokeRef.current.length > 0) {
+          setFogPencilPoints([]);
+          fogPencilPointsRef.current = [];
+          setActiveFogPencilStroke([]);
+          activeFogPencilStrokeRef.current = [];
+          return;
+        }
+        if (selectedTextId) {
+          setSelectedTextId(null);
+        }
+        if (activeTool === 'text' || activeTool === 'fog') {
+          onChangeActiveTool?.('hand');
+        }
+      } else if (
+        ev.key === 'Enter' &&
+        activeTool === 'fog' &&
+        fogBrushMode === 'add-pencil' &&
+        fogPencilClosure.isClosed &&
+        !isEditingInput
+      ) {
+        ev.preventDefault();
+        const bounds = computePolygonBounds(fogPencilClosure.closedPoints);
+        onAddFogArea?.({
+          id: `fog-pencil-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          forma: 'polygon',
+          ...bounds,
+          pontos: fogPencilClosure.closedPoints,
+          revelado: false,
+        });
+        setFogPencilPoints([]);
+        fogPencilPointsRef.current = [];
+        setActiveFogPencilStroke([]);
+        activeFogPencilStrokeRef.current = [];
+      } else if (
+        ev.key === 'Enter' &&
+        activeTool === 'fog' &&
+        fogBrushMode === 'add-poly' &&
+        fogPolyPoints.length >= 3 &&
+        !isEditingInput
+      ) {
+        ev.preventDefault();
+        const bounds = computePolygonBounds(fogPolyPoints);
+        onAddFogArea?.({
+          id: `fog-poly-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          forma: 'polygon',
+          ...bounds,
+          pontos: fogPolyPoints.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })),
+          revelado: false,
+        });
+        setFogPolyPoints([]);
+        setFogPolyCursor(null);
+      } else if ((ev.key === 'Delete' || ev.key === 'Backspace') && selectedTextId && !isEditingInput) {
+        ev.preventDefault();
+        onDeleteDrawing?.(selectedTextId);
+        setSelectedTextId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    selectedTextId,
+    activeTool,
+    contextMenuTokenId,
+    infoPopoverTokenId,
+    fogBrushMode,
+    fogPolyPoints,
+    fogPencilPoints,
+    fogPencilClosure,
+    onAddFogArea,
+    onDeleteDrawing,
+    onChangeActiveTool,
+  ]);
 
   const gridSize = scene.tamanhoGradePx || 64;
   const mapWidthPx = scene.larguraQuadrados * gridSize;
@@ -567,44 +816,78 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
     ]
   );
 
-  const blockingWallsPx = useMemo(
-    () => getBlockingWallsPx(scene.paredes, gridSize, Boolean(scene.colisaoParedesAtiva)),
-    [scene.paredes, gridSize, scene.colisaoParedesAtiva]
+  // Active walls list: uses liveWallEdit while dragging an endpoint/segment for silky 60fps feedback
+  const displayedWalls = useMemo(
+    () => (liveWallEdit ? liveWallEdit.currentWalls : scene.paredes || []),
+    [liveWallEdit, scene.paredes]
   );
 
-  // Precompute token fog visibility only when quantized fogTokens change (eliminates O(N^2) raycasts per frame)
+  const blockingWallsPx = useMemo(
+    () => getBlockingWallsPx(displayedWalls, gridSize, Boolean(scene.colisaoParedesAtiva)),
+    [displayedWalls, gridSize, scene.colisaoParedesAtiva]
+  );
+
+  // Precompute token fog visibility only when quantized fogTokens change (includes Owlbear-style manual area fog)
   const tokenFogVisibilityMap = useMemo(() => {
     const map = new Map<
       string,
       { insidePlayerFog: boolean; insideGlobalFogForGmBadge: boolean }
     >();
     const gmOptions = {
-      paredes: scene.paredes,
+      paredes: displayedWalls,
       colisaoParedesAtiva: Boolean(scene.colisaoParedesAtiva),
     };
+    const manualAreas = scene.nevoaAreasManuais || [];
+
     for (const token of fogTokens) {
-      const insidePlayerFog =
-        userRole === 'jogador'
-          ? isTokenInsideFog(
-              token,
-              fogTokens,
-              sheets,
-              scene.nevoaAtiva,
-              gridSize,
-              fogViewerOptions
-            )
-          : false;
-      const insideGlobalFogForGmBadge =
-        userRole === 'mestre'
-          ? isTokenInsideFog(
-              token,
-              fogTokens,
-              sheets,
-              scene.nevoaAtiva,
-              gridSize,
-              gmOptions
-            )
-          : false;
+      const tokenCenterXPx = (token.x + (token.larguraQuadrados || 1) / 2) * gridSize;
+      const tokenCenterYPx = (token.y + (token.alturaQuadrados || 1) / 2) * gridSize;
+      const hasBaseFogAtToken = evaluateBaseFogAtPoint(
+        tokenCenterXPx,
+        tokenCenterYPx,
+        scene.nevoaAtiva,
+        manualAreas
+      );
+      const isOwnedByCurrentPlayer = Boolean(
+        activePlayingSheetId && token.fichaId === activePlayingSheetId
+      );
+
+      // Manual fog areas behave identically to normal Fog of War:
+      // if base fog covers the token, dynamic player vision & torch light (with wall raycasting) reveal it!
+      let insidePlayerFog = false;
+      if (userRole === 'jogador') {
+        if (token.ocultoParaJogadores) {
+          insidePlayerFog = true;
+        } else if (isOwnedByCurrentPlayer) {
+          insidePlayerFog = false;
+        } else if (hasBaseFogAtToken) {
+          insidePlayerFog = isTokenInsideFog(
+            token,
+            fogTokens,
+            sheets,
+            true,
+            gridSize,
+            fogViewerOptions
+          );
+        }
+      }
+
+      let insideGlobalFogForGmBadge = false;
+      if (userRole === 'mestre') {
+        if (hasBaseFogAtToken) {
+          insideGlobalFogForGmBadge = isTokenInsideFog(
+            token,
+            fogTokens,
+            sheets,
+            true,
+            gridSize,
+            gmOptions
+          );
+        } else {
+          insideGlobalFogForGmBadge = Boolean(token.ocultoParaJogadores);
+        }
+      }
+
       map.set(token.id, { insidePlayerFog, insideGlobalFogForGmBadge });
     }
     return map;
@@ -612,10 +895,12 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
     fogTokens,
     sheets,
     scene.nevoaAtiva,
-    scene.paredes,
+    scene.nevoaAreasManuais,
+    displayedWalls,
     scene.colisaoParedesAtiva,
     gridSize,
     userRole,
+    activePlayingSheetId,
     fogViewerOptions,
   ]);
 
@@ -625,7 +910,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
     renderedMemoryCountRef.current = 0;
   }, [blockingWallsPx]);
 
-  // Render 3-Tier Dynamic Fog of War + Incremental Cached Token Memory + Smooth Falloff Torch Light on Canvas:
+  // Render Dynamic Fog of War + Owlbear-Style Manual Area Fog + Smooth Falloff Torch Light on Canvas:
   useEffect(() => {
     const canvas = fogCanvasRef.current;
     if (!canvas) return;
@@ -634,17 +919,59 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
 
     ctx.clearRect(0, 0, mapWidthPx, mapHeightPx);
 
-    if (!scene.nevoaAtiva) return;
+    const manualAreas = scene.nevoaAreasManuais || [];
+    const hasFog = hasActiveFogCoverage(scene.nevoaAtiva, manualAreas);
+    if (!hasFog) return;
 
     ctx.save();
 
-    // 1. Base Layer: Escuridão Total (100% pitch black for Jogador, dark preview for Mestre)
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle =
-      userRole === 'mestre' ? 'rgba(8, 9, 14, 0.72)' : 'rgba(3, 4, 7, 1.0)';
-    ctx.fillRect(0, 0, mapWidthPx, mapHeightPx);
+    // 1. Unified Base Fog Mask (Whole Map and/or Manual Fog Areas + Reveal Cuts)
+    // Composed on an offscreen mask at solid opacity first so overlapping areas never double-darken for the GM,
+    // then blitted onto the fog canvas at the exact same opacity as normal Fog of War!
+    if (!baseFogCanvasRef.current) {
+      baseFogCanvasRef.current = document.createElement('canvas');
+    }
+    const baseCanvas = baseFogCanvasRef.current;
+    if (baseCanvas.width !== mapWidthPx || baseCanvas.height !== mapHeightPx) {
+      baseCanvas.width = mapWidthPx;
+      baseCanvas.height = mapHeightPx;
+    }
+    const baseCtx = baseCanvas.getContext('2d');
+    if (!baseCtx) {
+      ctx.restore();
+      return;
+    }
+    baseCtx.clearRect(0, 0, mapWidthPx, mapHeightPx);
+    const baseRgb = userRole === 'mestre' ? 'rgb(8, 9, 14)' : 'rgb(3, 4, 7)';
 
-    // 2. Token Memory Layer (Incremental offscreen canvas: only draws newly added memory circles during drag!)
+    if (scene.nevoaAtiva) {
+      baseCtx.globalCompositeOperation = 'source-over';
+      baseCtx.fillStyle = baseRgb;
+      baseCtx.fillRect(0, 0, mapWidthPx, mapHeightPx);
+    }
+
+    for (const poly of manualAreas) {
+      baseCtx.globalCompositeOperation = poly.revelado ? 'destination-out' : 'source-over';
+      baseCtx.fillStyle = poly.revelado ? 'rgba(0, 0, 0, 1)' : baseRgb;
+      if (poly.forma === 'polygon' && poly.pontos && poly.pontos.length >= 3) {
+        baseCtx.beginPath();
+        baseCtx.moveTo(poly.pontos[0].x, poly.pontos[0].y);
+        for (let i = 1; i < poly.pontos.length; i++) {
+          baseCtx.lineTo(poly.pontos[i].x, poly.pontos[i].y);
+        }
+        baseCtx.closePath();
+        baseCtx.fill();
+      } else {
+        baseCtx.fillRect(poly.x, poly.y, poly.largura, poly.altura);
+      }
+    }
+
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = userRole === 'mestre' ? 0.72 : 1.0;
+    ctx.drawImage(baseCanvas, 0, 0);
+    ctx.globalAlpha = 1.0;
+
+    // 2. Token Memory Layer (Works identically for both Whole-Map Fog and Manual Area Fog!)
     const memoryCircles = computePlayerExploredMemoryCircles(
       fogTokens,
       gridSize,
@@ -727,7 +1054,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
         }
         renderedMemoryCountRef.current = memoryCircles.length;
 
-        // Cut out explored memory from pitch-black fog (leaving a ~40% dimmed "shroud of memory" over explored areas)
+        // Cut out explored memory from fog (leaving a ~40% dimmed "shroud of memory" over explored areas)
         ctx.globalCompositeOperation = 'destination-out';
         ctx.globalAlpha = userRole === 'mestre' ? 0.62 : 0.58;
         ctx.drawImage(memCanvas, 0, 0);
@@ -737,7 +1064,8 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
       renderedMemoryCountRef.current = 0;
     }
 
-    // 3. Active Vision & Active Light Cutout with Smooth Natural Falloff (using cached raycast polygons)
+    // 3. Active Vision & Active Light Cutout with Smooth Natural Falloff & Wall Raycasting
+    // Carves out BOTH Whole-Map Fog and Manual Area Fog identically!
     const circles = computeDynamicTokenVisionCircles(
       fogTokens,
       gridSize,
@@ -796,14 +1124,6 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
 
       if (blockingWallsPx.length > 0) {
         ctx.restore();
-      }
-    }
-
-    // Also cut out any manually GM-revealed fog areas
-    for (const poly of scene.nevoaAreasManuais || []) {
-      if (poly.revelado) {
-        ctx.fillStyle = 'rgba(0,0,0,1)';
-        ctx.fillRect(poly.x, poly.y, poly.largura, poly.altura);
       }
     }
 
@@ -900,9 +1220,111 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
     };
   };
 
+  const finishFogPolygon = () => {
+    if (fogPolyPoints.length < 3) return;
+    const bounds = computePolygonBounds(fogPolyPoints);
+    onAddFogArea?.({
+      id: `fog-poly-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      forma: 'polygon',
+      ...bounds,
+      pontos: fogPolyPoints.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })),
+      revelado: false,
+    });
+    setFogPolyPoints([]);
+    setFogPolyCursor(null);
+  };
+
+  const concludeFogPencil = () => {
+    if (!fogPencilClosure.isClosed || fogPencilClosure.closedPoints.length < 3) return;
+    const bounds = computePolygonBounds(fogPencilClosure.closedPoints);
+    onAddFogArea?.({
+      id: `fog-pencil-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      forma: 'polygon',
+      ...bounds,
+      pontos: fogPencilClosure.closedPoints,
+      revelado: false,
+    });
+    setFogPencilPoints([]);
+    fogPencilPointsRef.current = [];
+    setActiveFogPencilStroke([]);
+    activeFogPencilStrokeRef.current = [];
+  };
+
+  const startEditingWallHandle = (
+    e: React.PointerEvent,
+    seg: MapWallSegment,
+    mode: 'start' | 'end' | 'move'
+  ) => {
+    if (e.button !== 0 || userRole !== 'mestre') return;
+    e.stopPropagation();
+    const coords = clientToMapCoords(e.clientX, e.clientY);
+    const editState = {
+      wallId: seg.id,
+      mode,
+      startGridX: coords.x / gridSize,
+      startGridY: coords.y / gridSize,
+      origWalls: [...(scene.paredes || [])],
+      currentWalls: [...(scene.paredes || [])],
+    };
+    liveWallEditRef.current = editState;
+    setLiveWallEdit(editState);
+  };
+
   const handleMouseDownCanvas = (e: React.MouseEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.button !== 1) return;
+    const targetEl = e.target as HTMLElement | null;
+    if (
+      targetEl?.closest(
+        '[role="toolbar"], [role="menu"], [role="dialog"], button, input, select, textarea, label'
+      )
+    ) {
+      return;
+    }
+
+    // Dismiss any open token right-click menu or side info popover when clicking the map
+    if (contextMenuTokenId) setContextMenuTokenId(null);
+    if (infoPopoverTokenId) setInfoPopoverTokenId(null);
+
     const coords = clientToMapCoords(e.clientX, e.clientY);
+
+    // Owlbear-style Manual Area Fog drawing (Pencil Lasso with tip-closure, Rectangle, Polygon, Reveal)
+    if (activeTool === 'fog' && userRole === 'mestre') {
+      const clampedX = Math.max(0, Math.min(mapWidthPx, coords.x));
+      const clampedY = Math.max(0, Math.min(mapHeightPx, coords.y));
+      if (fogBrushMode === 'add-pencil') {
+        const startPt = { x: clampedX, y: clampedY };
+        activeFogPencilStrokeRef.current = [startPt];
+        setActiveFogPencilStroke([startPt]);
+        return;
+      }
+      if (fogBrushMode === 'add-poly') {
+        // Clicking near first vertex closes polygon automatically
+        if (
+          fogPolyPoints.length >= 3 &&
+          Math.hypot(
+            clampedX - fogPolyPoints[0].x,
+            clampedY - fogPolyPoints[0].y
+          ) <= 18 / zoom
+        ) {
+          finishFogPolygon();
+          return;
+        }
+        setFogPolyPoints((prev) => [...prev, { x: clampedX, y: clampedY }]);
+        setFogPolyCursor({ x: clampedX, y: clampedY });
+        return;
+      }
+
+      const draft = {
+        startX: clampedX,
+        startY: clampedY,
+        endX: clampedX,
+        endY: clampedY,
+        revelado: fogBrushMode === 'cut-rect',
+      };
+      fogRectDraftRef.current = draft;
+      setFogRectDraft(draft);
+      return;
+    }
 
     if (activeTool === 'light') {
       const gridX = Math.max(
@@ -927,25 +1349,30 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
 
     if (activeTool === 'wall' || activeTool === 'door') {
       if (userRole === 'mestre') {
-        const rawSnapX = Math.max(
+        // Free continuous coordinates by default (NO forced grid snapping!)
+        const rawX = Math.max(
           0,
-          Math.min(scene.larguraQuadrados, Math.round((coords.x / gridSize) * 2) / 2)
+          Math.min(
+            scene.larguraQuadrados,
+            wallPencilConfig.snapToGrid
+              ? Math.round((coords.x / gridSize) * 2) / 2
+              : Math.round((coords.x / gridSize) * 1000) / 1000
+          )
         );
-        const rawSnapY = Math.max(
+        const rawY = Math.max(
           0,
-          Math.min(scene.alturaQuadrados, Math.round((coords.y / gridSize) * 2) / 2)
-        );
-        const snappedPt = snapPointToExistingWallEndpoints(
-          rawSnapX,
-          rawSnapY,
-          scene.paredes,
-          0.35
+          Math.min(
+            scene.alturaQuadrados,
+            wallPencilConfig.snapToGrid
+              ? Math.round((coords.y / gridSize) * 2) / 2
+              : Math.round((coords.y / gridSize) * 1000) / 1000
+          )
         );
         setWallDraft({
-          x1: snappedPt.x,
-          y1: snappedPt.y,
-          x2: snappedPt.x,
-          y2: snappedPt.y,
+          x1: rawX,
+          y1: rawY,
+          x2: rawX,
+          y2: rawY,
           tipo: activeTool === 'door' ? 'porta' : 'parede',
         });
       }
@@ -968,22 +1395,24 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
     }
 
     if (activeTool === 'text') {
-      const novoTexto = 'Marcador Tático';
-      onAddDrawing({
-        id: `draw-${Date.now()}`,
-        tipo: 'text',
-        pontos: [{ x: coords.x, y: coords.y }],
-        cor: '#fde047',
-        espessura: 2,
-        texto: novoTexto,
-        autor: 'Mesa',
+      const newTextDrawing = createMapTextDrawing({
+        x: coords.x,
+        y: coords.y,
+        texto: 'Novo Texto',
+        autor: currentUserName,
+        style: draftTextStyle,
       });
+      onAddDrawing(newTextDrawing);
+      onSelectToken(null);
+      setSelectedTextId(newTextDrawing.id);
+      setFocusTextInputTrigger((n) => n + 1);
       return;
     }
 
     // Default: start panning if clicking background
     if (e.target === e.currentTarget || (e.target as HTMLElement).dataset.mapSurface === 'true') {
       onSelectToken(null);
+      setSelectedTextId(null);
       setIsPanning(true);
       setPanStart({ x: e.clientX - pan.x, y: e.clientY - pan.y });
     }
@@ -993,6 +1422,84 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
     const clientX = e.clientX;
     const clientY = e.clientY;
     const coords = clientToMapCoords(clientX, clientY);
+
+    // 1. Live free wall endpoint or segment dragging (zero grid snapping!)
+    if (liveWallEditRef.current) {
+      const edit = liveWallEditRef.current;
+      const gx = coords.x / gridSize;
+      const gy = coords.y / gridSize;
+      let nextWalls: MapWallSegment[];
+      if (edit.mode === 'move') {
+        nextWalls = translateWallSegmentFree(
+          edit.origWalls,
+          edit.wallId,
+          gx - edit.startGridX,
+          gy - edit.startGridY,
+          scene.larguraQuadrados,
+          scene.alturaQuadrados
+        );
+      } else {
+        nextWalls = moveWallEndpointFree(
+          edit.origWalls,
+          edit.wallId,
+          edit.mode,
+          gx,
+          gy,
+          scene.larguraQuadrados,
+          scene.alturaQuadrados
+        );
+      }
+      const updated = { ...edit, currentWalls: nextWalls };
+      liveWallEditRef.current = updated;
+      setLiveWallEdit(updated);
+      return;
+    }
+
+    // 2. Owlbear-style manual fog pencil / rectangle / polygon cursor preview
+    if (activeFogPencilStrokeRef.current.length > 0) {
+      const clampedX = Math.max(0, Math.min(mapWidthPx, coords.x));
+      const clampedY = Math.max(0, Math.min(mapHeightPx, coords.y));
+      const curr = activeFogPencilStrokeRef.current;
+      const last = curr[curr.length - 1];
+      const minStep = Math.max(3, 4 / Math.max(0.5, zoom));
+      if (!last || Math.hypot(clampedX - last.x, clampedY - last.y) >= minStep) {
+        const nextStroke = [...curr, { x: clampedX, y: clampedY }];
+        activeFogPencilStrokeRef.current = nextStroke;
+        setActiveFogPencilStroke(nextStroke);
+      }
+      return;
+    }
+    if (fogRectDraftRef.current) {
+      const clampedX = Math.max(0, Math.min(mapWidthPx, coords.x));
+      const clampedY = Math.max(0, Math.min(mapHeightPx, coords.y));
+      const nextDraft = {
+        ...fogRectDraftRef.current,
+        endX: clampedX,
+        endY: clampedY,
+      };
+      fogRectDraftRef.current = nextDraft;
+      setFogRectDraft(nextDraft);
+      return;
+    }
+    if (activeTool === 'fog' && fogBrushMode === 'add-poly' && fogPolyPoints.length > 0) {
+      setFogPolyCursor({
+        x: Math.max(0, Math.min(mapWidthPx, coords.x)),
+        y: Math.max(0, Math.min(mapHeightPx, coords.y)),
+      });
+    }
+
+    if (draggingTextRef.current) {
+      const nextLiveX = Math.max(16, Math.min(mapWidthPx - 16, coords.x - draggingTextRef.current.offsetX));
+      const nextLiveY = Math.max(16, Math.min(mapHeightPx - 16, coords.y - draggingTextRef.current.offsetY));
+      const updatedDrag = {
+        ...draggingTextRef.current,
+        liveX: Math.round(nextLiveX),
+        liveY: Math.round(nextLiveY),
+      };
+      draggingTextRef.current = updatedDrag;
+      setDraggingText(updatedDrag);
+      return;
+    }
 
     if (activeWallPencilStrokeRef.current.length > 0) {
       if (e.shiftKey !== shiftHeldDuringPencil) {
@@ -1010,22 +1517,26 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
     }
 
     if (wallDraft) {
-      const rawSnapX = Math.max(
+      const rawX = Math.max(
         0,
-        Math.min(scene.larguraQuadrados, Math.round((coords.x / gridSize) * 2) / 2)
+        Math.min(
+          scene.larguraQuadrados,
+          wallPencilConfig.snapToGrid
+            ? Math.round((coords.x / gridSize) * 2) / 2
+            : Math.round((coords.x / gridSize) * 1000) / 1000
+        )
       );
-      const rawSnapY = Math.max(
+      const rawY = Math.max(
         0,
-        Math.min(scene.alturaQuadrados, Math.round((coords.y / gridSize) * 2) / 2)
-      );
-      const snappedPt = snapPointToExistingWallEndpoints(
-        rawSnapX,
-        rawSnapY,
-        scene.paredes,
-        0.35
+        Math.min(
+          scene.alturaQuadrados,
+          wallPencilConfig.snapToGrid
+            ? Math.round((coords.y / gridSize) * 2) / 2
+            : Math.round((coords.y / gridSize) * 1000) / 1000
+        )
       );
       setWallDraft((prev) =>
-        prev ? { ...prev, x2: snappedPt.x, y2: snappedPt.y } : null
+        prev ? { ...prev, x2: rawX, y2: rawY } : null
       );
       return;
     }
@@ -1205,7 +1716,12 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
     e: React.PointerEvent<HTMLDivElement> | React.MouseEvent<HTMLDivElement>,
     token: MapToken
   ) => {
+    if (e.button !== 0) return;
     e.stopPropagation();
+    if (contextMenuTokenId) setContextMenuTokenId(null);
+    if (infoPopoverTokenId && infoPopoverTokenId !== token.id) {
+      setInfoPopoverTokenId(null);
+    }
     const activeRemote = remoteLiveDrags[token.id] || null;
     const check = canUserStartDraggingToken(
       token,
@@ -1376,6 +1892,51 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
   };
 
   const handleMouseUpCanvas = () => {
+    if (liveWallEditRef.current) {
+      const finishedEdit = liveWallEditRef.current;
+      liveWallEditRef.current = null;
+      setLiveWallEdit(null);
+      onCommitWallBatch?.(finishedEdit.currentWalls);
+    }
+    if (activeFogPencilStrokeRef.current.length > 0) {
+      const finishedStroke = activeFogPencilStrokeRef.current;
+      activeFogPencilStrokeRef.current = [];
+      setActiveFogPencilStroke([]);
+      if (finishedStroke.length >= 2) {
+        const merged = mergeFogPencilStroke(
+          fogPencilPointsRef.current,
+          finishedStroke,
+          Math.max(32, 44 / Math.max(0.45, zoom))
+        );
+        const evalRes = evaluateFogPencilClosure(merged, fogPencilCloseTolerancePx);
+        const finalized =
+          evalRes.isClosed && merged.length >= 3
+            ? [...merged.slice(0, -1), merged[0]]
+            : merged;
+        fogPencilPointsRef.current = finalized;
+        setFogPencilPoints(finalized);
+      }
+    }
+    if (fogRectDraftRef.current) {
+      const draft = fogRectDraftRef.current;
+      fogRectDraftRef.current = null;
+      setFogRectDraft(null);
+      const normalized = normalizeFogRect(
+        draft.startX,
+        draft.startY,
+        draft.endX,
+        draft.endY,
+        12
+      );
+      if (normalized && onAddFogArea) {
+        onAddFogArea({
+          id: `fog-rect-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          forma: 'rect',
+          ...normalized,
+          revelado: draft.revelado,
+        });
+      }
+    }
     if (activeWallPencilStrokeRef.current.length > 0) {
       const finished = activeWallPencilStrokeRef.current;
       activeWallPencilStrokeRef.current = [];
@@ -1387,7 +1948,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
     }
     if (wallDraft) {
       const len = Math.hypot(wallDraft.x2 - wallDraft.x1, wallDraft.y2 - wallDraft.y1);
-      if (len >= 0.4 && onAddWallSegment) {
+      if (len >= 0.2 && onAddWallSegment) {
         onAddWallSegment({
           id: `${wallDraft.tipo}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           x1: wallDraft.x1,
@@ -1400,6 +1961,20 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
       }
       setWallDraft(null);
     }
+    if (draggingTextRef.current) {
+      const finished = draggingTextRef.current;
+      draggingTextRef.current = null;
+      setDraggingText(null);
+      const targetText = scene.desenhos.find(
+        (d) => d.id === finished.id && d.tipo === 'text'
+      );
+      if (targetText && onUpdateDrawing) {
+        onUpdateDrawing({
+          ...targetText,
+          pontos: [{ x: finished.liveX, y: finished.liveY }],
+        });
+      }
+    }
     if (draggingTokenIdRef.current || draggingTokenId) {
       finishDragIfActive();
     }
@@ -1411,9 +1986,9 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
         id: `draw-${Date.now()}`,
         tipo: 'freehand',
         pontos: currentStroke,
-        cor: '#a78bfa',
+        cor: '#C4A657',
         espessura: 4,
-        autor: 'Mesa',
+        autor: currentUserName,
       });
       setCurrentStroke([]);
     } else if (currentStroke.length > 0) {
@@ -1428,7 +2003,36 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
     onChangeZoom(nextZoom);
   };
 
-  const selectedToken = effectiveTokens.find((t) => t.id === selectedTokenId);
+  const getTokenViewportAnchorRect = (token: MapToken) => {
+    const domNode = tokenDomNodesRef.current[token.id];
+    if (domNode) {
+      const rect = domNode.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        return {
+          left: rect.left,
+          top: rect.top,
+          width: rect.width,
+          height: rect.height,
+        };
+      }
+    }
+    const containerRect = containerRef.current?.getBoundingClientRect();
+    const baseLeft = containerRect ? containerRect.left : 0;
+    const baseTop = containerRect ? containerRect.top : 0;
+    return {
+      left: baseLeft + pan.x + token.x * gridSize * zoom,
+      top: baseTop + pan.y + token.y * gridSize * zoom,
+      width: (token.larguraQuadrados || 1) * gridSize * zoom,
+      height: (token.alturaQuadrados || 1) * gridSize * zoom,
+    };
+  };
+
+  const contextMenuToken = contextMenuTokenId
+    ? effectiveTokens.find((t) => t.id === contextMenuTokenId) || null
+    : null;
+  const infoPopoverToken = infoPopoverTokenId
+    ? effectiveTokens.find((t) => t.id === infoPopoverTokenId) || null
+    : null;
 
   // Calculate distance in feet (5ft per square) when using Measure tool
   const measureDistanceFt = measurePoints
@@ -1442,14 +2046,25 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
       )
     : 0;
 
-  // Keep pointer tracking active on window during token drag / pan / wall draw so moving over HUD overlays never drops the drag!
+  // Keep pointer tracking active on window during token drag / pan / wall draw / fog draw so moving over HUD overlays never drops the drag!
   const windowMoveHandlerRef = useRef(handleMouseMoveCanvas);
   windowMoveHandlerRef.current = handleMouseMoveCanvas;
   const windowUpHandlerRef = useRef(handleMouseUpCanvas);
   windowUpHandlerRef.current = handleMouseUpCanvas;
 
   useEffect(() => {
-    if (!draggingTokenId && !isPanning && !wallDraft && !measurePoints && currentStroke.length === 0) {
+    if (
+      !draggingTokenId &&
+      !draggingText &&
+      !isPanning &&
+      !wallDraft &&
+      !liveWallEdit &&
+      !fogRectDraft &&
+      activeFogPencilStroke.length === 0 &&
+      activeWallPencilStroke.length === 0 &&
+      !measurePoints &&
+      currentStroke.length === 0
+    ) {
       return;
     }
     const onWinPointerMove = (ev: PointerEvent) => {
@@ -1464,7 +2079,18 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
       window.removeEventListener('pointermove', onWinPointerMove);
       window.removeEventListener('pointerup', onWinPointerUp);
     };
-  }, [draggingTokenId, isPanning, wallDraft, measurePoints, currentStroke.length]);
+  }, [
+    draggingTokenId,
+    draggingText,
+    isPanning,
+    wallDraft,
+    liveWallEdit,
+    fogRectDraft,
+    activeFogPencilStroke.length,
+    activeWallPencilStroke.length,
+    measurePoints,
+    currentStroke.length,
+  ]);
 
   return (
     <div
@@ -1473,24 +2099,32 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
       onPointerMove={handleMouseMoveCanvas}
       onPointerUp={handleMouseUpCanvas}
       onPointerCancel={cancelDragIfActive}
+      onDoubleClick={() => {
+        if (activeTool === 'fog' && fogBrushMode === 'add-poly' && fogPolyPoints.length >= 3) {
+          finishFogPolygon();
+        }
+      }}
       onWheel={handleWheelCanvas}
       data-testid="tactical-map-viewport"
       data-map-surface="true"
-      className="fixed inset-0 bg-[#191a21] overflow-hidden select-none touch-none"
+      className="fixed inset-0 bg-[#100F0D] overflow-hidden select-none touch-none"
       style={{
         touchAction: 'none',
         cursor:
-          draggingTokenId
+          draggingTokenId || draggingText || liveWallEdit
             ? 'grabbing'
-            : activeTool === 'hand' || isPanning
-              ? 'grab'
-              : activeTool === 'measure' ||
-                  activeTool === 'draw' ||
-                  activeTool === 'wall' ||
-                  activeTool === 'door' ||
-                  activeTool === 'light'
-                ? 'crosshair'
-                : 'default',
+            : activeTool === 'text'
+              ? 'text'
+              : activeTool === 'hand' || isPanning
+                ? 'grab'
+                : activeTool === 'measure' ||
+                    activeTool === 'draw' ||
+                    activeTool === 'wall' ||
+                    activeTool === 'door' ||
+                    activeTool === 'fog' ||
+                    activeTool === 'light'
+                  ? 'crosshair'
+                  : 'default',
       }}
     >
       {/* Transformed Map Plane (60 FPS GPU-Composited) */}
@@ -1507,12 +2141,12 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
               ? 'none'
               : 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)',
           backgroundImage: `
-            linear-gradient(to right, rgba(255, 255, 255, 0.055) 1px, transparent 1px),
-            linear-gradient(to bottom, rgba(255, 255, 255, 0.055) 1px, transparent 1px)
+            linear-gradient(to right, rgba(232, 225, 210, 0.055) 1px, transparent 1px),
+            linear-gradient(to bottom, rgba(232, 225, 210, 0.055) 1px, transparent 1px)
           `,
           backgroundSize: `${gridSize}px ${gridSize}px`,
         }}
-        className="relative bg-[#1d1f27] shadow-2xl border border-zinc-800/80"
+        className="relative bg-[#171410] shadow-2xl border border-[#373126]"
       >
         {/* Lossless Map Background Image if uploaded */}
         {scene.fundoUrl && (
@@ -1524,51 +2158,62 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
           />
         )}
 
-        {/* Subtle Tactical Dungeon Chamber Architecture overlay when no custom background is set */}
+        {/* Symmetrical Tactical Chamber Architecture overlay when no custom background is set */}
         {!scene.fundoUrl && (
           <svg
             viewBox={`0 0 ${mapWidthPx} ${mapHeightPx}`}
-            className="absolute inset-0 w-full h-full pointer-events-none opacity-35"
+            className="absolute inset-0 w-full h-full pointer-events-none opacity-40"
           >
             <rect
-              x={gridSize * 3}
+              x={gridSize * 2}
               y={gridSize * 2}
-              width={gridSize * 20}
-              height={gridSize * 12}
+              width={Math.max(gridSize * 2, mapWidthPx - gridSize * 4)}
+              height={Math.max(gridSize * 2, mapHeightPx - gridSize * 4)}
               fill="none"
-              stroke="#4b5563"
+              stroke="#373126"
               strokeWidth="4"
               strokeDasharray="16 6"
             />
-            <circle cx={gridSize * 12.5} cy={gridSize * 8} r={gridSize * 1.4} fill="none" stroke="#8b5cf6" strokeWidth="2.5" strokeDasharray="8 6" />
+            <circle
+              cx={mapWidthPx / 2}
+              cy={mapHeightPx / 2}
+              r={gridSize * 1.5}
+              fill="none"
+              stroke="#C4A657"
+              strokeWidth="2"
+              strokeDasharray="8 6"
+              opacity="0.55"
+            />
           </svg>
         )}
 
-        {/* Structural Walls (`parede`) and Doors (`porta`) Layer — EXCLUSIVO DO MESTRE (Invisível à visão do Jogador) */}
+        {/* Structural Walls (`parede`), Doors (`porta`) & Live Semi-Transparent Previews — EXCLUSIVO DO MESTRE */}
         {userRole === 'mestre' &&
-          scene.colisaoParedesAtiva &&
-          (scene.paredes?.length || wallDraft) && (
+          (activeTool === 'wall' ||
+            activeTool === 'door' ||
+            (scene.colisaoParedesAtiva && displayedWalls.length > 0)) && (
           <svg
             data-testid="gm-structural-walls-svg"
             viewBox={`0 0 ${mapWidthPx} ${mapHeightPx}`}
             className="absolute inset-0 w-full h-full pointer-events-none z-[25]"
           >
-            {(scene.paredes || []).map((seg) => {
+            {displayedWalls.map((seg) => {
               const x1 = seg.x1 * gridSize;
               const y1 = seg.y1 * gridSize;
               const x2 = seg.x2 * gridSize;
               const y2 = seg.y2 * gridSize;
+              const isBeingEdited = liveWallEdit?.wallId === seg.id;
 
               if (seg.tipo === 'porta') {
                 return (
-                  <g key={seg.id}>
+                  <g key={seg.id} data-testid={`wall-segment-${seg.id}`}>
                     {/* Door Frame Shadow */}
                     <line
                       x1={x1}
                       y1={y1}
                       x2={x2}
                       y2={y2}
-                      stroke="#090a0f"
+                      stroke="#100F0D"
                       strokeWidth={seg.aberta ? 6 : 10}
                       strokeLinecap="round"
                     />
@@ -1578,7 +2223,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
                       y1={y1}
                       x2={x2}
                       y2={y2}
-                      stroke={seg.aberta ? '#34d399' : '#f59e0b'}
+                      stroke={seg.aberta ? '#547C55' : '#C4A657'}
                       strokeWidth={seg.aberta ? 4 : 6}
                       strokeDasharray={seg.aberta ? '6 8' : undefined}
                       strokeLinecap="round"
@@ -1588,14 +2233,14 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
               }
 
               return (
-                <g key={seg.id}>
+                <g key={seg.id} data-testid={`wall-segment-${seg.id}`}>
                   {/* Stone Wall Outer Shadow */}
                   <line
                     x1={x1}
                     y1={y1}
                     x2={x2}
                     y2={y2}
-                    stroke="#090a0f"
+                    stroke="#100F0D"
                     strokeWidth="12"
                     strokeLinecap="round"
                   />
@@ -1605,7 +2250,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
                     y1={y1}
                     x2={x2}
                     y2={y2}
-                    stroke="#64748b"
+                    stroke={isBeingEdited ? '#E3CB80' : '#989080'}
                     strokeWidth="6"
                     strokeLinecap="round"
                   />
@@ -1613,18 +2258,107 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
               );
             })}
 
-            {/* Live GM Wall/Door Draft Line */}
+            {/* Semi-Transparent Raw Pencil Guide Strokes (Visible live while drawing before concluding) */}
+            {allWallPencilStrokes.map((stroke, sIdx) => {
+              if (stroke.length < 2) return null;
+              const pathD = stroke
+                .map(
+                  (pt, idx) =>
+                    `${idx === 0 ? 'M' : 'L'} ${pt.x * gridSize} ${pt.y * gridSize}`
+                )
+                .join(' ');
+              return (
+                <path
+                  key={`pencil-raw-${sIdx}`}
+                  data-testid="wall-pencil-raw-preview"
+                  d={pathD}
+                  fill="none"
+                  stroke="#E3CB80"
+                  strokeOpacity="0.38"
+                  strokeWidth="4"
+                  strokeDasharray="6 6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              );
+            })}
+
+            {/* Semi-Transparent Organized Wall Preview (Real-time preview BEFORE clicking Concluir!) */}
+            {wallPencilOrganized.previewSegments.map((seg) => {
+              const x1 = seg.x1 * gridSize;
+              const y1 = seg.y1 * gridSize;
+              const x2 = seg.x2 * gridSize;
+              const y2 = seg.y2 * gridSize;
+              return (
+                <g
+                  key={`preview-${seg.id}`}
+                  data-testid="wall-pencil-preview-segment"
+                  opacity="0.58"
+                >
+                  <line
+                    x1={x1}
+                    y1={y1}
+                    x2={x2}
+                    y2={y2}
+                    stroke="#100F0D"
+                    strokeWidth="12"
+                    strokeLinecap="round"
+                  />
+                  <line
+                    x1={x1}
+                    y1={y1}
+                    x2={x2}
+                    y2={y2}
+                    stroke="#E3CB80"
+                    strokeWidth="6"
+                    strokeDasharray="10 6"
+                    strokeLinecap="round"
+                  />
+                  <circle cx={x1} cy={y1} r="5.5" fill="#E3CB80" stroke="#100F0D" strokeWidth="2" />
+                  <circle cx={x2} cy={y2} r="5.5" fill="#E3CB80" stroke="#100F0D" strokeWidth="2" />
+                </g>
+              );
+            })}
+
+            {/* Semi-Transparent Live GM Straight Wall/Door Draft Preview */}
             {wallDraft && (
-              <line
-                x1={wallDraft.x1 * gridSize}
-                y1={wallDraft.y1 * gridSize}
-                x2={wallDraft.x2 * gridSize}
-                y2={wallDraft.y2 * gridSize}
-                stroke={wallDraft.tipo === 'porta' ? '#f59e0b' : '#38bdf8'}
-                strokeWidth="7"
-                strokeDasharray="8 6"
-                strokeLinecap="round"
-              />
+              <g data-testid="wall-line-draft-preview" opacity="0.62">
+                <line
+                  x1={wallDraft.x1 * gridSize}
+                  y1={wallDraft.y1 * gridSize}
+                  x2={wallDraft.x2 * gridSize}
+                  y2={wallDraft.y2 * gridSize}
+                  stroke="#100F0D"
+                  strokeWidth="12"
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={wallDraft.x1 * gridSize}
+                  y1={wallDraft.y1 * gridSize}
+                  x2={wallDraft.x2 * gridSize}
+                  y2={wallDraft.y2 * gridSize}
+                  stroke={wallDraft.tipo === 'porta' ? '#547C55' : '#E3CB80'}
+                  strokeWidth="6"
+                  strokeDasharray="10 6"
+                  strokeLinecap="round"
+                />
+                <circle
+                  cx={wallDraft.x1 * gridSize}
+                  cy={wallDraft.y1 * gridSize}
+                  r="5.5"
+                  fill="#E3CB80"
+                  stroke="#100F0D"
+                  strokeWidth="2"
+                />
+                <circle
+                  cx={wallDraft.x2 * gridSize}
+                  cy={wallDraft.y2 * gridSize}
+                  r="5.5"
+                  fill="#E3CB80"
+                  stroke="#100F0D"
+                  strokeWidth="2"
+                />
+              </g>
             )}
           </svg>
         )}
@@ -1635,20 +2369,8 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
           className="absolute inset-0 w-full h-full pointer-events-none z-10"
         >
           {scene.desenhos.map((d) => {
-            if (d.tipo === 'text' && d.pontos[0]) {
-              return (
-                <text
-                  key={d.id}
-                  x={d.pontos[0].x}
-                  y={d.pontos[0].y}
-                  fill={d.cor}
-                  fontSize="16"
-                  fontWeight="bold"
-                  fontFamily="Plus Jakarta Sans, sans-serif"
-                >
-                  {d.texto}
-                </text>
-              );
+            if (d.tipo === 'text') {
+              return null;
             }
             const pathData = d.pontos
               .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`)
@@ -1670,7 +2392,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
             <path
               d={currentStroke.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`).join(' ')}
               fill="none"
-              stroke="#a78bfa"
+              stroke="#C4A657"
               strokeWidth={4}
               strokeLinecap="round"
             />
@@ -1684,24 +2406,24 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
                 y1={measurePoints.startY}
                 x2={measurePoints.endX}
                 y2={measurePoints.endY}
-                stroke="#fde047"
+                stroke="#E3CB80"
                 strokeWidth="3"
                 strokeDasharray="8 6"
               />
               <rect
-                x={(measurePoints.startX + measurePoints.endX) / 2 - 42}
+                x={(measurePoints.startX + measurePoints.endX) / 2 - 46}
                 y={(measurePoints.startY + measurePoints.endY) / 2 - 28}
-                width="84"
+                width="92"
                 height="24"
                 rx="6"
-                fill="#181920"
-                stroke="#fde047"
+                fill="#211E18"
+                stroke="#C4A657"
               />
               <text
                 x={(measurePoints.startX + measurePoints.endX) / 2}
                 y={(measurePoints.startY + measurePoints.endY) / 2 - 12}
                 textAnchor="middle"
-                fill="#fde047"
+                fill="#E3CB80"
                 fontSize="12"
                 fontFamily="JetBrains Mono, monospace"
                 fontWeight="bold"
@@ -1712,22 +2434,310 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
           )}
         </svg>
 
-        {/* Dynamic Fog of War & Token Torch Light Canvas Layer */}
+        {/* Dynamic Fog of War & Owlbear-Style Manual Area Fog Canvas Layer */}
         <canvas
           ref={fogCanvasRef}
+          data-testid="tactical-fog-canvas"
           width={mapWidthPx}
           height={mapHeightPx}
           className="absolute inset-0 pointer-events-none z-20"
         />
 
-        {/* Interactive Doors (`Porta` — Abrir / Fechar) & GM Wall Segment Controls Layer */}
-        {scene.colisaoParedesAtiva &&
-          (scene.paredes || []).map((seg) => {
-            const midXPx = ((seg.x1 + seg.x2) / 2) * gridSize;
-            const midYPx = ((seg.y1 + seg.y2) / 2) * gridSize;
+        {/* GM Manual Area Fog Outlines & Live Drag Preview (Visible when Fog Tool is active) */}
+        {userRole === 'mestre' && activeTool === 'fog' && (
+          <>
+            <svg
+              data-testid="gm-manual-fog-preview-svg"
+              viewBox={`0 0 ${mapWidthPx} ${mapHeightPx}`}
+              className="absolute inset-0 w-full h-full pointer-events-none z-[24]"
+            >
+              {(scene.nevoaAreasManuais || []).map((area) => {
+                const strokeColor = area.revelado ? '#547C55' : '#C4A657';
+                if (area.forma === 'polygon' && area.pontos && area.pontos.length >= 3) {
+                  const ptsStr = area.pontos.map((p) => `${p.x},${p.y}`).join(' ');
+                  return (
+                    <polygon
+                      key={`outline-${area.id}`}
+                      data-testid={`manual-fog-area-${area.id}`}
+                      points={ptsStr}
+                      fill={area.revelado ? 'rgba(84, 124, 85, 0.12)' : 'rgba(196, 166, 87, 0.08)'}
+                      stroke={strokeColor}
+                      strokeWidth="2"
+                      strokeDasharray="8 5"
+                    />
+                  );
+                }
+                return (
+                  <rect
+                    key={`outline-${area.id}`}
+                    data-testid={`manual-fog-area-${area.id}`}
+                    x={area.x}
+                    y={area.y}
+                    width={area.largura}
+                    height={area.altura}
+                    fill={area.revelado ? 'rgba(84, 124, 85, 0.12)' : 'rgba(196, 166, 87, 0.08)'}
+                    stroke={strokeColor}
+                    strokeWidth="2"
+                    strokeDasharray="8 5"
+                  />
+                );
+              })}
+
+              {/* Live Rectangle Fog / Reveal Drag Preview */}
+              {fogRectDraft && (
+                <rect
+                  data-testid="fog-rect-draft-preview"
+                  x={Math.min(fogRectDraft.startX, fogRectDraft.endX)}
+                  y={Math.min(fogRectDraft.startY, fogRectDraft.endY)}
+                  width={Math.abs(fogRectDraft.endX - fogRectDraft.startX)}
+                  height={Math.abs(fogRectDraft.endY - fogRectDraft.startY)}
+                  fill={
+                    fogRectDraft.revelado
+                      ? 'rgba(84, 124, 85, 0.28)'
+                      : 'rgba(8, 9, 14, 0.55)'
+                  }
+                  stroke={fogRectDraft.revelado ? '#547C55' : '#E3CB80'}
+                  strokeWidth="2.5"
+                  strokeDasharray="8 5"
+                />
+              )}
+
+              {/* Live Custom Polygon Fog Vertices Preview */}
+              {fogPolyPoints.length > 0 && (
+                <g data-testid="fog-poly-draft-preview">
+                  <polygon
+                    points={[
+                      ...fogPolyPoints,
+                      ...(fogPolyCursor ? [fogPolyCursor] : []),
+                    ]
+                      .map((p) => `${p.x},${p.y}`)
+                      .join(' ')}
+                    fill="rgba(8, 9, 14, 0.48)"
+                    stroke="#E3CB80"
+                    strokeWidth="2.5"
+                    strokeDasharray="8 5"
+                  />
+                  {fogPolyPoints.map((pt, idx) => (
+                    <circle
+                      key={`fog-v-${idx}`}
+                      cx={pt.x}
+                      cy={pt.y}
+                      r={idx === 0 ? 7 : 5}
+                      fill={idx === 0 ? '#547C55' : '#E3CB80'}
+                      stroke="#100F0D"
+                      strokeWidth="2"
+                    />
+                  ))}
+                </g>
+              )}
+
+              {/* Live Freehand Fog Pencil Preview (Requires closing back onto the starting tip) */}
+              {fogPencilDisplayPoints.length > 0 && (
+                <g data-testid="fog-pencil-draft-preview">
+                  {fogPencilClosure.isClosed ? (
+                    <polygon
+                      data-testid="fog-pencil-closed-preview"
+                      points={fogPencilClosure.closedPoints
+                        .map((p) => `${p.x},${p.y}`)
+                        .join(' ')}
+                      fill="rgba(8, 9, 14, 0.56)"
+                      stroke="#547C55"
+                      strokeWidth={Math.max(2.5, 3 / Math.max(0.5, zoom))}
+                    />
+                  ) : (
+                    <polyline
+                      data-testid="fog-pencil-open-path"
+                      points={fogPencilDisplayPoints
+                        .map((p) => `${p.x},${p.y}`)
+                        .join(' ')}
+                      fill="none"
+                      stroke="#E3CB80"
+                      strokeWidth={Math.max(2.5, 3 / Math.max(0.5, zoom))}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeDasharray="9 5"
+                    />
+                  )}
+
+                  {/* Starting Tip Closure Target Ring ("Ponta Inicial") */}
+                  <circle
+                    data-testid="fog-pencil-start-tip-ring"
+                    cx={fogPencilDisplayPoints[0].x}
+                    cy={fogPencilDisplayPoints[0].y}
+                    r={fogPencilCloseTolerancePx}
+                    fill={
+                      fogPencilClosure.isClosed
+                        ? 'rgba(84, 124, 85, 0.22)'
+                        : 'rgba(196, 166, 87, 0.14)'
+                    }
+                    stroke={fogPencilClosure.isClosed ? '#547C55' : '#E3CB80'}
+                    strokeWidth={Math.max(1.5, 2 / Math.max(0.5, zoom))}
+                    strokeDasharray="5 4"
+                  />
+                  <circle
+                    data-testid="fog-pencil-start-tip"
+                    cx={fogPencilDisplayPoints[0].x}
+                    cy={fogPencilDisplayPoints[0].y}
+                    r={Math.max(6, 7 / Math.max(0.5, zoom))}
+                    fill={fogPencilClosure.isClosed ? '#547C55' : '#E3CB80'}
+                    stroke="#100F0D"
+                    strokeWidth={Math.max(2, 2.2 / Math.max(0.5, zoom))}
+                  />
+
+                  {/* Open Tail Tip Indicator (while still unclosed) */}
+                  {!fogPencilClosure.isClosed && fogPencilDisplayPoints.length > 1 && (
+                    <circle
+                      data-testid="fog-pencil-end-tip"
+                      cx={fogPencilDisplayPoints[fogPencilDisplayPoints.length - 1].x}
+                      cy={fogPencilDisplayPoints[fogPencilDisplayPoints.length - 1].y}
+                      r={Math.max(4.5, 5 / Math.max(0.5, zoom))}
+                      fill="#843F3A"
+                      stroke="#E8E1D2"
+                      strokeWidth={Math.max(1.5, 1.8 / Math.max(0.5, zoom))}
+                    />
+                  )}
+                </g>
+              )}
+            </svg>
+
+            {/* Quick Delete Button for Each Manual Fog Area */}
+            {(scene.nevoaAreasManuais || []).map((area) => (
+              <button
+                key={`del-fog-${area.id}`}
+                type="button"
+                data-testid={`delete-fog-area-${area.id}`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDeleteFogArea?.(area.id);
+                }}
+                style={{
+                  left: `${area.x + area.largura}px`,
+                  top: `${area.y}px`,
+                }}
+                title={
+                  area.revelado
+                    ? 'Remover esta área revelada'
+                    : 'Remover esta área de névoa'
+                }
+                aria-label="Remover área de névoa"
+                className="absolute -translate-x-1/2 -translate-y-1/2 z-[36] w-5 h-5 rounded-full bg-[#211E18]/95 border border-[#C4A657] text-[#E3CB80] hover:bg-[#843F3A] hover:border-[#843F3A] hover:text-[#E8E1D2] flex items-center justify-center shadow-lg cursor-pointer"
+              >
+                <Trash2 className="w-2.5 h-2.5" />
+              </button>
+            ))}
+          </>
+        )}
+
+        {/* Interactive Rich Text Annotations Layer (Editable, Draggable, Styled) */}
+        {scene.desenhos
+          .filter((d) => d.tipo === 'text' && d.pontos[0])
+          .map((d) => {
+            const styleCfg = normalizeMapTextStyle(d);
+            const isSelected = selectedTextId === d.id;
+            const isDraggingThis = draggingText?.id === d.id;
+            const posX = isDraggingThis ? draggingText.liveX : d.pontos[0].x;
+            const posY = isDraggingThis ? draggingText.liveY : d.pontos[0].y;
+            const canInteract =
+              activeTool === 'text' || activeTool === 'hand' || activeTool === 'select';
+            const displayLabel = d.texto && d.texto.length > 0 ? d.texto : 'Novo Texto';
+            const bgRgb = hexColorToRgbString(styleCfg.corFundo);
+
+            return (
+              <div
+                key={d.id}
+                data-testid={`map-text-item-${d.id}`}
+                role="button"
+                tabIndex={canInteract ? 0 : -1}
+                aria-label={`Texto no mapa: ${displayLabel}`}
+                onPointerDown={(e) => {
+                  if (!canInteract) return;
+                  e.stopPropagation();
+                  const coords = clientToMapCoords(e.clientX, e.clientY);
+                  onSelectToken(null);
+                  setSelectedTextId(d.id);
+                  const startDrag = {
+                    id: d.id,
+                    offsetX: coords.x - d.pontos[0].x,
+                    offsetY: coords.y - d.pontos[0].y,
+                    liveX: d.pontos[0].x,
+                    liveY: d.pontos[0].y,
+                  };
+                  draggingTextRef.current = startDrag;
+                  setDraggingText(startDrag);
+                }}
+                onDoubleClick={(e) => {
+                  if (!canInteract) return;
+                  e.stopPropagation();
+                  onSelectToken(null);
+                  setSelectedTextId(d.id);
+                  setFocusTextInputTrigger((n) => n + 1);
+                }}
+                style={{
+                  left: `${posX}px`,
+                  top: `${posY}px`,
+                  transform: `translate(-50%, -50%) rotate(${styleCfg.rotacao}deg)`,
+                  backgroundColor: styleCfg.mostrarFundo
+                    ? `rgba(${bgRgb}, ${styleCfg.opacidadeFundo})`
+                    : 'transparent',
+                  padding: styleCfg.mostrarFundo ? '6px 12px' : '2px 6px',
+                }}
+                className={`absolute rounded-lg whitespace-pre-wrap select-none transition-shadow ${
+                  isSelected ? 'z-[35]' : 'z-[26]'
+                } ${
+                  canInteract ? 'pointer-events-auto cursor-move' : 'pointer-events-none'
+                } ${
+                  isSelected
+                    ? 'ring-2 ring-[#E3CB80] ring-dashed shadow-xl'
+                    : canInteract
+                      ? 'hover:ring-1 hover:ring-[#C4A657]/70'
+                      : ''
+                }`}
+              >
+                <span
+                  className="relative inline-block leading-tight"
+                  style={{
+                    fontFamily: styleCfg.fonteFamilia,
+                    fontSize: `${styleCfg.tamanhoFonte}px`,
+                    fontWeight: styleCfg.negrito ? 700 : 400,
+                    fontStyle: styleCfg.italico ? 'italic' : 'normal',
+                    textAlign: styleCfg.alinhamentoTexto,
+                  }}
+                >
+                  {styleCfg.larguraBorda > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-0 pointer-events-none"
+                      style={{
+                        color: styleCfg.corBorda,
+                        WebkitTextStroke: `${styleCfg.larguraBorda * 2}px ${styleCfg.corBorda}`,
+                        paintOrder: 'stroke fill',
+                      }}
+                    >
+                      {displayLabel}
+                    </span>
+                  )}
+                  <span className="relative" style={{ color: styleCfg.cor }}>
+                    {displayLabel}
+                  </span>
+                </span>
+              </div>
+            );
+          })}
+
+        {/* Interactive Doors (`Porta`) & Post-Conclude Free Wall Endpoint Handles ("Bolinhas") */}
+        {(scene.colisaoParedesAtiva || (userRole === 'mestre' && (activeTool === 'wall' || activeTool === 'door'))) &&
+          displayedWalls.map((seg) => {
+            const x1Px = seg.x1 * gridSize;
+            const y1Px = seg.y1 * gridSize;
+            const x2Px = seg.x2 * gridSize;
+            const y2Px = seg.y2 * gridSize;
+            const midXPx = (x1Px + x2Px) / 2;
+            const midYPx = (y1Px + y2Px) / 2;
+            const showGmHandles =
+              userRole === 'mestre' && (activeTool === 'wall' || activeTool === 'door');
 
             if (seg.tipo === 'porta') {
-              // Mestre vê todas as portas sempre; Jogador SÓ vê o ícone da porta quando encostar/aproximar o token na porta!
               const playerTouchingDoor = isPlayerTokenTouchingDoor(
                 effectiveTokens,
                 seg,
@@ -1738,83 +2748,145 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
               }
 
               return (
-                <div
-                  key={`door-ctrl-${seg.id}`}
-                  style={{
-                    left: `${midXPx}px`,
-                    top: `${midYPx}px`,
-                  }}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 z-30 flex items-center gap-1"
-                  onMouseDown={(e) => e.stopPropagation()}
-                >
-                  <button
-                    type="button"
-                    data-testid={`map-door-toggle-${seg.id}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onToggleDoorSegment?.(seg.id);
+                <React.Fragment key={`door-ctrl-${seg.id}`}>
+                  <div
+                    style={{
+                      left: `${midXPx}px`,
+                      top: `${midYPx}px`,
                     }}
-                    title={
-                      seg.aberta
-                        ? 'Porta Aberta (Luz e Tokens passam) — Clique para Fechar'
-                        : 'Porta Fechada (Bloqueia Luz e Tokens) — Clique para Abrir'
-                    }
-                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold flex items-center gap-1 shadow-xl border transition-all cursor-pointer ${
-                      seg.aberta
-                        ? 'bg-emerald-950/95 border-emerald-400 text-emerald-200 hover:bg-emerald-800'
-                        : 'bg-amber-950/95 border-amber-400 text-amber-200 hover:bg-amber-800'
-                    } ${userRole === 'jogador' ? 'ring-2 ring-amber-300/80 animate-pulse' : ''}`}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 z-30 flex items-center gap-1"
+                    onPointerDown={(e) => e.stopPropagation()}
                   >
-                    {seg.aberta ? (
-                      <>
-                        <DoorOpen className="w-3.5 h-3.5 text-emerald-300" />
-                        <span>{userRole === 'jogador' ? 'Fechar Porta' : 'Aberta'}</span>
-                      </>
-                    ) : (
-                      <>
-                        <DoorClosed className="w-3.5 h-3.5 text-amber-300" />
-                        <span>{userRole === 'jogador' ? 'Abrir Porta' : 'Fechada'}</span>
-                      </>
-                    )}
-                  </button>
-
-                  {userRole === 'mestre' && (activeTool === 'wall' || activeTool === 'door') && (
                     <button
                       type="button"
+                      data-testid={`map-door-toggle-${seg.id}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleDoorSegment?.(seg.id);
+                      }}
+                      title={
+                        seg.aberta
+                          ? 'Porta Aberta (Luz e Tokens passam) — Clique para Fechar'
+                          : 'Porta Fechada (Bloqueia Luz e Tokens) — Clique para Abrir'
+                      }
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-bold flex items-center gap-1 shadow-xl border transition-all cursor-pointer ${
+                        seg.aberta
+                          ? 'bg-[#211E18]/95 border-[#547C55] text-[#E8E1D2] hover:bg-[#547C55]'
+                          : 'bg-[#211E18]/95 border-[#C4A657] text-[#E3CB80] hover:bg-[#C4A657] hover:text-[#100F0D]'
+                      } ${userRole === 'jogador' ? 'ring-2 ring-[#E3CB80]/80 animate-pulse' : ''}`}
+                    >
+                      {seg.aberta ? (
+                        <>
+                          <DoorOpen className="w-3.5 h-3.5 text-[#547C55]" />
+                          <span>{userRole === 'jogador' ? 'Fechar Porta' : 'Aberta'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <DoorClosed className="w-3.5 h-3.5 text-[#C4A657]" />
+                          <span>{userRole === 'jogador' ? 'Abrir Porta' : 'Fechada'}</span>
+                        </>
+                      )}
+                    </button>
+
+                    {showGmHandles && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteWallSegment?.(seg.id);
+                        }}
+                        title="Remover esta porta"
+                        className="w-5 h-5 rounded-full bg-[#843F3A] border border-[#E8E1D2]/30 text-[#E8E1D2] flex items-center justify-center hover:bg-[#843F3A]/85 cursor-pointer"
+                      >
+                        <Trash2 className="w-2.5 h-2.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {showGmHandles && (
+                    <>
+                      <button
+                        type="button"
+                        data-testid={`wall-handle-start-${seg.id}`}
+                        aria-label={`Ajustar ponta inicial da porta ${seg.id}`}
+                        title="Arraste livremente para encurtar, alongar ou mover a ponta da porta"
+                        onPointerDown={(e) => startEditingWallHandle(e, seg, 'start')}
+                        style={{ left: `${x1Px}px`, top: `${y1Px}px` }}
+                        className="absolute -translate-x-1/2 -translate-y-1/2 z-[38] w-4 h-4 rounded-full bg-[#E3CB80] border-2 border-[#100F0D] shadow-lg hover:scale-125 hover:bg-[#E8E1D2] cursor-grab active:cursor-grabbing transition-transform"
+                      />
+                      <button
+                        type="button"
+                        data-testid={`wall-handle-end-${seg.id}`}
+                        aria-label={`Ajustar ponta final da porta ${seg.id}`}
+                        title="Arraste livremente para encurtar, alongar ou mover a ponta da porta"
+                        onPointerDown={(e) => startEditingWallHandle(e, seg, 'end')}
+                        style={{ left: `${x2Px}px`, top: `${y2Px}px` }}
+                        className="absolute -translate-x-1/2 -translate-y-1/2 z-[38] w-4 h-4 rounded-full bg-[#E3CB80] border-2 border-[#100F0D] shadow-lg hover:scale-125 hover:bg-[#E8E1D2] cursor-grab active:cursor-grabbing transition-transform"
+                      />
+                    </>
+                  )}
+                </React.Fragment>
+              );
+            }
+
+            // Solid walls (`parede`): circular endpoint handles ("bolinhas") + free sideways move handle + delete
+            if (showGmHandles) {
+              return (
+                <React.Fragment key={`wall-ctrl-${seg.id}`}>
+                  {/* Endpoint Start Handle ("Bolinha" 1) */}
+                  <button
+                    type="button"
+                    data-testid={`wall-handle-start-${seg.id}`}
+                    aria-label={`Ajustar ponta inicial da parede ${seg.id}`}
+                    title="Arraste livremente (sem agarrar no grid) para encurtar, alongar ou girar a parede"
+                    onPointerDown={(e) => startEditingWallHandle(e, seg, 'start')}
+                    style={{ left: `${x1Px}px`, top: `${y1Px}px` }}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 z-[38] w-4 h-4 rounded-full bg-[#E3CB80] border-2 border-[#100F0D] shadow-lg hover:scale-125 hover:bg-[#E8E1D2] cursor-grab active:cursor-grabbing transition-transform"
+                  />
+
+                  {/* Endpoint End Handle ("Bolinha" 2) */}
+                  <button
+                    type="button"
+                    data-testid={`wall-handle-end-${seg.id}`}
+                    aria-label={`Ajustar ponta final da parede ${seg.id}`}
+                    title="Arraste livremente (sem agarrar no grid) para encurtar, alongar ou girar a parede"
+                    onPointerDown={(e) => startEditingWallHandle(e, seg, 'end')}
+                    style={{ left: `${x2Px}px`, top: `${y2Px}px` }}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 z-[38] w-4 h-4 rounded-full bg-[#E3CB80] border-2 border-[#100F0D] shadow-lg hover:scale-125 hover:bg-[#E8E1D2] cursor-grab active:cursor-grabbing transition-transform"
+                  />
+
+                  {/* Midpoint Controls: Drag Wall Sideways + Delete Wall */}
+                  <div
+                    style={{ left: `${midXPx}px`, top: `${midYPx}px` }}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 z-[36] flex items-center gap-1"
+                  >
+                    <button
+                      type="button"
+                      data-testid={`wall-handle-move-${seg.id}`}
+                      aria-label={`Mover parede ${seg.id}`}
+                      title="Arrastar a parede inteira livremente para o lado"
+                      onPointerDown={(e) => startEditingWallHandle(e, seg, 'move')}
+                      className="w-5 h-5 rounded-full bg-[#211E18]/95 border border-[#C4A657]/80 text-[#E3CB80] hover:bg-[#C4A657] hover:text-[#100F0D] flex items-center justify-center shadow cursor-move transition-colors"
+                    >
+                      <Move className="w-2.5 h-2.5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid={`wall-delete-${seg.id}`}
+                      onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation();
                         onDeleteWallSegment?.(seg.id);
                       }}
-                      title="Remover esta porta"
-                      className="w-5 h-5 rounded-full bg-rose-900/90 border border-rose-400 text-rose-200 flex items-center justify-center hover:bg-rose-700 cursor-pointer"
+                      title="Remover este segmento de parede"
+                      aria-label={`Remover parede ${seg.id}`}
+                      className="w-5 h-5 rounded-full bg-[#211E18]/95 border border-[#C4A657]/70 text-[#E3CB80] hover:bg-[#843F3A] hover:border-[#843F3A] hover:text-[#E8E1D2] flex items-center justify-center shadow cursor-pointer transition-colors"
                     >
                       <Trash2 className="w-2.5 h-2.5" />
                     </button>
-                  )}
-                </div>
-              );
-            }
-
-            // For solid walls (`parede`), show a delete button at midpoint when GM is in 'wall' or 'door' edit tool
-            if (userRole === 'mestre' && (activeTool === 'wall' || activeTool === 'door')) {
-              return (
-                <button
-                  key={`wall-del-${seg.id}`}
-                  type="button"
-                  onMouseDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDeleteWallSegment?.(seg.id);
-                  }}
-                  style={{
-                    left: `${midXPx}px`,
-                    top: `${midYPx}px`,
-                  }}
-                  title="Remover este segmento de parede"
-                  className="absolute -translate-x-1/2 -translate-y-1/2 z-30 w-5 h-5 rounded-full bg-zinc-900/90 border border-sky-400/70 text-sky-300 hover:bg-rose-700 hover:border-rose-400 hover:text-white flex items-center justify-center shadow cursor-pointer"
-                >
-                  <Trash2 className="w-2.5 h-2.5" />
-                </button>
+                  </div>
+                </React.Fragment>
               );
             }
 
@@ -1863,6 +2935,13 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
                 }}
                 data-testid={`light-token-${token.id}`}
                 onPointerDown={(e) => startDraggingToken(e, token)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onSelectToken(token.id);
+                  setInfoPopoverTokenId(null);
+                  setContextMenuTokenId(token.id);
+                }}
                 style={{
                   left: 0,
                   top: 0,
@@ -1871,23 +2950,31 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
                   height: `${token.alturaQuadrados * gridSize}px`,
                   willChange: 'transform',
                 }}
-                className="absolute z-30 group cursor-pointer active:cursor-grabbing flex items-center justify-center touch-none"
+                className={`absolute z-30 group cursor-pointer active:cursor-grabbing flex items-center justify-center touch-none ${
+                  activeTool === 'wall' ||
+                  activeTool === 'door' ||
+                  activeTool === 'fog' ||
+                  activeTool === 'draw' ||
+                  activeTool === 'measure'
+                    ? 'pointer-events-none'
+                    : ''
+                }`}
                 role="button"
                 tabIndex={0}
-                title={`Luz (${Math.round((token.luzQuadrados || 0) * 5)}ft) — Clique para selecionar, aumentar ou diminuir`}
+                title={`Luz (${Math.round((token.luzQuadrados || 0) * 5)}ft) — Botão direito para opções`}
                 aria-label={`Fonte de Luz invisível (${Math.round((token.luzQuadrados || 0) * 5)}ft)`}
               >
                 {/* 100% Invisible Token body when unselected; shows dashed selection ring when selected or hovered */}
                 <div
                   className={`w-full h-full rounded-full transition-opacity flex items-center justify-center ${
                     isSelected
-                      ? 'opacity-100 ring-2 ring-amber-400 bg-amber-500/15 shadow-lg'
+                      ? 'opacity-100 ring-2 ring-[#E3CB80] bg-[#C4A657]/20 shadow-lg'
                       : activeTool === 'light'
-                        ? 'opacity-70 ring-1 ring-amber-400/60 bg-amber-500/10'
-                        : 'opacity-0 group-hover:opacity-60 ring-1 ring-amber-400/50 bg-amber-500/10'
+                        ? 'opacity-70 ring-1 ring-[#C4A657]/60 bg-[#C4A657]/10'
+                        : 'opacity-0 group-hover:opacity-60 ring-1 ring-[#C4A657]/50 bg-[#C4A657]/10'
                   }`}
                 >
-                  <Flame className="w-4 h-4 text-amber-300 drop-shadow" />
+                  <Flame className="w-4 h-4 text-[#E3CB80] drop-shadow" />
                 </div>
 
                 {/* Floating On-Map +/- Light Radius Controls when this invisible Light is selected */}
@@ -1895,7 +2982,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
                   <div
                     onPointerDown={(e) => e.stopPropagation()}
                     data-testid="selected-light-floating-controls"
-                    className="absolute -top-11 left-1/2 -translate-x-1/2 z-50 bg-[#181922]/95 border border-amber-500/70 rounded-xl px-2 py-1 shadow-2xl flex items-center gap-1.5 whitespace-nowrap"
+                    className="absolute -top-11 left-1/2 -translate-x-1/2 z-50 bg-[#211E18]/95 border border-[#C4A657]/70 rounded-xl px-2 py-1 shadow-2xl flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <button
                       type="button"
@@ -1908,11 +2995,11 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
                         });
                       }}
                       title="Diminuir alcance da Luz (-5ft)"
-                      className="w-6 h-6 rounded-lg bg-zinc-800 hover:bg-amber-600/40 text-amber-300 flex items-center justify-center cursor-pointer transition-colors"
+                      className="w-6 h-6 rounded-lg bg-[#2C281F] hover:bg-[#373126] border border-[#373126] text-[#E3CB80] flex items-center justify-center cursor-pointer transition-colors"
                     >
                       <Minus className="w-3.5 h-3.5" />
                     </button>
-                    <span className="text-[11px] font-mono font-bold text-amber-300 px-1">
+                    <span className="text-[11px] font-mono font-bold text-[#E3CB80] px-1">
                       💡 {Math.round((token.luzQuadrados || 0) * 5)}ft
                     </span>
                     <button
@@ -1926,7 +3013,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
                         });
                       }}
                       title="Aumentar alcance da Luz (+5ft)"
-                      className="w-6 h-6 rounded-lg bg-zinc-800 hover:bg-amber-600/40 text-amber-300 flex items-center justify-center cursor-pointer transition-colors"
+                      className="w-6 h-6 rounded-lg bg-[#2C281F] hover:bg-[#373126] border border-[#373126] text-[#E3CB80] flex items-center justify-center cursor-pointer transition-colors"
                     >
                       <Plus className="w-3.5 h-3.5" />
                     </button>
@@ -1938,7 +3025,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
                         onDeleteToken(token.id);
                       }}
                       title="Apagar este ponto de Luz"
-                      className="w-6 h-6 rounded-lg bg-zinc-800 hover:bg-rose-900/70 text-zinc-400 hover:text-rose-300 flex items-center justify-center cursor-pointer transition-colors ml-0.5"
+                      className="w-6 h-6 rounded-lg bg-[#2C281F] hover:bg-[#843F3A] border border-[#373126] text-[#989080] hover:text-[#E8E1D2] flex items-center justify-center cursor-pointer transition-colors ml-0.5"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -1958,6 +3045,18 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
               }}
               data-testid={`map-token-${token.id}`}
               onPointerDown={(e) => startDraggingToken(e, token)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (
+                  userRole === 'mestre' ||
+                  Boolean(activePlayingSheetId && token.fichaId === activePlayingSheetId)
+                ) {
+                  onSelectToken(token.id);
+                  setInfoPopoverTokenId(null);
+                  setContextMenuTokenId(token.id);
+                }
+              }}
               onDoubleClick={(e) => {
                 e.stopPropagation();
                 if (
@@ -1978,17 +3077,18 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
               className={`absolute z-30 group cursor-grab active:cursor-grabbing touch-none ${
                 activeTool === 'wall' ||
                 activeTool === 'door' ||
+                activeTool === 'fog' ||
                 activeTool === 'draw' ||
                 activeTool === 'measure'
                   ? 'pointer-events-none'
                   : ''
               } ${
-                isSelected ? 'ring-3 ring-violet-400 rounded-full shadow-2xl' : ''
+                isSelected ? 'ring-3 ring-[#E3CB80] rounded-full shadow-2xl' : ''
               } ${
-                remoteMover ? 'ring-3 ring-sky-400 rounded-full shadow-xl' : ''
-              } ${isTurnToken ? 'ring-3 ring-amber-400 rounded-full' : ''} ${
+                remoteMover ? 'ring-3 ring-[#C4A657] rounded-full shadow-xl' : ''
+              } ${isTurnToken ? 'ring-3 ring-[#E3CB80] rounded-full' : ''} ${
                 insideGlobalFogForGmBadge && userRole === 'mestre'
-                  ? 'opacity-75 ring-2 ring-amber-500/80 rounded-full'
+                  ? 'opacity-75 ring-2 ring-[#C4A657]/80 rounded-full'
                   : ''
               }`}
               role="button"
@@ -1999,7 +3099,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
               {remoteMover && (
                 <div
                   data-testid={`remote-dragging-badge-${token.id}`}
-                  className="absolute -top-10 left-1/2 -translate-x-1/2 z-50 px-2 py-0.5 rounded-full bg-sky-950/95 border border-sky-400 text-[9px] font-mono font-bold text-sky-200 whitespace-nowrap pointer-events-none shadow-lg"
+                  className="absolute -top-10 left-1/2 -translate-x-1/2 z-50 px-2 py-0.5 rounded-full bg-[#211E18]/95 border border-[#C4A657] text-[9px] font-mono font-bold text-[#E3CB80] whitespace-nowrap pointer-events-none shadow-lg"
                 >
                   ↔ {remoteMover}
                 </div>
@@ -2007,7 +3107,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
               {/* Small Lightbulb Emoji (💡) Above Token When It Is This Token's Turn in Initiative */}
               {isTurnToken && (
                 <div
-                  className="absolute -top-9 left-1/2 -translate-x-1/2 z-40 px-1.5 py-0.5 rounded-full bg-amber-500/25 border border-amber-400/80 text-[11px] leading-none shadow-lg flex items-center gap-0.5 pointer-events-none animate-bounce"
+                  className="absolute -top-9 left-1/2 -translate-x-1/2 z-40 px-1.5 py-0.5 rounded-full bg-[#211E18]/95 border border-[#C4A657] text-[11px] leading-none shadow-lg flex items-center gap-0.5 pointer-events-none animate-bounce"
                   title={`Vez de ${token.nome} na Iniciativa!`}
                   data-testid="turn-lightbulb-indicator"
                 >
@@ -2015,17 +3115,15 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
                 </div>
               )}
 
-              {/* Token Torch / Light Ring Indicator (Tightly bound to token border so it never spills across walls) */}
+              {/* Token Torch / Light Ring Indicator */}
               {token.luzQuadrados > 0 && (
-                <div
-                  className="absolute inset-0 rounded-full pointer-events-none ring-2 ring-amber-400/70"
-                />
+                <div className="absolute inset-0 rounded-full pointer-events-none ring-2 ring-[#C4A657]/75" />
               )}
 
               {/* GM-only Badge when token is hidden inside the Fog of War */}
               {insideGlobalFogForGmBadge && userRole === 'mestre' && !isTurnToken && (
                 <div
-                  className="absolute -top-9 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-amber-950/90 border border-amber-500/70 text-[9px] font-mono text-amber-300 flex items-center gap-0.5 whitespace-nowrap pointer-events-none shadow"
+                  className="absolute -top-9 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-[#211E18]/95 border border-[#C4A657]/60 text-[9px] font-mono text-[#E3CB80] flex items-center gap-0.5 whitespace-nowrap pointer-events-none shadow"
                   title="Este token está dentro da Névoa de Guerra: Oculto para Jogadores (Somente o Mestre vê)"
                 >
                   <EyeOff className="w-2.5 h-2.5" /> Na Névoa (Só GM)
@@ -2038,7 +3136,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
                 alt={token.nome}
                 draggable={false}
                 className="w-full h-full rounded-full object-cover border-2 shadow-lg pointer-events-none"
-                style={{ borderColor: token.cor || '#8b5cf6' }}
+                style={{ borderColor: token.cor || '#C4A657' }}
               />
 
               {/* Visual D&D 5e Status Condition Badges Overlay on Token */}
@@ -2054,7 +3152,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
                         key={meta.key}
                         title={`${meta.label} (${meta.englishName}): ${meta.resumo}`}
                         data-testid={`token-condition-badge-${meta.key}`}
-                        className="w-5 h-5 rounded-full bg-zinc-950/95 border flex items-center justify-center text-[11px] leading-none shadow-md"
+                        className="w-5 h-5 rounded-full bg-[#100F0D]/95 border flex items-center justify-center text-[11px] leading-none shadow-md"
                         style={{
                           borderColor: meta.color,
                           boxShadow: `0 0 6px ${meta.color}88`,
@@ -2069,20 +3167,20 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
 
               {/* HP Bar & AC Badge Above Token */}
               {hpPercent !== null && (
-                <div className="absolute -top-5 left-1/2 -translate-x-1/2 w-16 flex flex-col items-center pointer-events-none">
-                  <div className="w-full h-2 bg-zinc-950/90 rounded-full overflow-hidden border border-zinc-700">
+                <div className="absolute -top-6 left-1/2 -translate-x-1/2 w-16 flex flex-col items-center pointer-events-none">
+                  <div className="w-full h-2 bg-[#100F0D]/95 rounded-full overflow-hidden border border-[#373126]">
                     <div
                       className={`h-full ${
                         hpPercent > 50
-                          ? 'bg-emerald-500'
+                          ? 'bg-[#547C55]'
                           : hpPercent > 25
-                            ? 'bg-amber-500'
-                            : 'bg-rose-500'
+                            ? 'bg-[#C4A657]'
+                            : 'bg-[#843F3A]'
                       }`}
                       style={{ width: `${hpPercent}%` }}
                     />
                   </div>
-                  <span className="text-[9px] font-mono font-bold text-white bg-zinc-950/85 px-1 rounded mt-0.5 tabular-nums whitespace-nowrap">
+                  <span className="text-[9px] font-mono font-bold text-[#E8E1D2] bg-[#100F0D]/90 border border-[#373126]/80 px-1 rounded mt-0.5 tabular-nums whitespace-nowrap">
                     {hpCur}/{hpMax}
                     {hpTemp > 0 ? `+${hpTemp}` : ''} {acVal ? `· CA ${acVal}` : ''}
                   </span>
@@ -2090,7 +3188,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
               )}
 
               {/* Token Name Plate Below */}
-              <div className="absolute -bottom-5 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded bg-zinc-950/90 border border-zinc-700/80 text-[10px] font-semibold text-zinc-100 shadow pointer-events-none">
+              <div className="absolute -bottom-5 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded bg-[#100F0D]/92 border border-[#373126] text-[10px] font-semibold text-[#E8E1D2] shadow pointer-events-none">
                 {token.nome}
               </div>
             </div>
@@ -2102,7 +3200,9 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
       {conflictLockNotice && (
         <div
           data-testid="token-conflict-lock-banner"
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-40 bg-rose-950/95 border border-rose-400/80 text-rose-200 px-4 py-1.5 rounded-full text-xs font-semibold shadow-2xl flex items-center gap-2 pointer-events-none"
+          className={`fixed top-16 z-40 bg-[#211E18]/95 border border-[#843F3A] text-[#E8E1D2] px-4 py-1.5 rounded-full text-xs font-semibold shadow-2xl flex items-center gap-2 pointer-events-none -translate-x-1/2 ${
+            sidebarOpen ? 'left-1/2 lg:left-[calc((100vw-404px)/2)]' : 'left-1/2'
+          }`}
         >
           <span>{conflictLockNotice}</span>
         </div>
@@ -2112,9 +3212,11 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
       {activeTool === 'light' && (
         <div
           data-testid="active-light-tool-banner"
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-30 bg-amber-950/95 border border-amber-400/80 text-amber-200 px-4 py-1.5 rounded-full text-xs font-semibold shadow-2xl flex items-center gap-2 pointer-events-none"
+          className={`fixed top-16 z-30 bg-[#211E18]/95 border border-[#C4A657] text-[#E3CB80] px-4 py-1.5 rounded-full text-xs font-semibold shadow-2xl flex items-center gap-2 pointer-events-none -translate-x-1/2 ${
+            sidebarOpen ? 'left-1/2 lg:left-[calc((100vw-404px)/2)]' : 'left-1/2'
+          }`}
         >
-          <Flame className="w-4 h-4 text-amber-400 animate-pulse" />
+          <Flame className="w-4 h-4 text-[#C4A657] animate-pulse" />
           <span>
             Modo Adicionar [Luz]: Clique em qualquer lugar do mapa para colocar uma iluminação invisível
           </span>
@@ -2124,6 +3226,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
       {/* Active Wall Pencil Tool Overlay (Riscar e Concluir) for GM */}
       {userRole === 'mestre' && activeTool === 'wall' && (
         <WallPencilToolOverlay
+          sidebarOpen={sidebarOpen}
           subMode={wallSubMode}
           onChangeSubMode={setWallSubMode}
           config={wallPencilConfig}
@@ -2148,407 +3251,145 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
       {userRole === 'mestre' && activeTool === 'door' && (
         <div
           data-testid="active-wall-tool-banner"
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-30 bg-zinc-950/95 border border-emerald-400/80 text-emerald-200 px-4 py-1.5 rounded-full text-xs font-semibold shadow-2xl flex items-center gap-2 pointer-events-none"
+          className={`fixed top-16 z-30 bg-[#211E18]/95 border border-[#547C55] text-[#E8E1D2] px-4 py-1.5 rounded-full text-xs font-semibold shadow-2xl flex items-center gap-2 pointer-events-none -translate-x-1/2 ${
+            sidebarOpen ? 'left-1/2 lg:left-[calc((100vw-404px)/2)]' : 'left-1/2'
+          }`}
         >
-          <DoorOpen className="w-4 h-4 text-emerald-400" />
+          <DoorOpen className="w-4 h-4 text-[#547C55]" />
           <span>
             Modo Adicionar [Porta]: Clique e arraste no mapa para criar uma porta manual
           </span>
         </div>
       )}
 
-      {/* Selected Token Context HUD Popover (Rename, Edit Light/Vision/Size, Conditions, Open Linked Sheet, Delete) */}
-      {selectedToken &&
-        activeTool !== 'wall' &&
-        activeTool !== 'door' &&
-        (userRole === 'mestre' ||
-          selectedToken.ehFonteDeLuz ||
-          Boolean(
-            activePlayingSheetId && selectedToken.fichaId === activePlayingSheetId
-          )) &&
-        (userRole === 'mestre' ||
-          selectedToken.ehFonteDeLuz ||
-          !(tokenFogVisibilityMap.get(selectedToken.id)?.insidePlayerFog ?? false)) && (
-          <div
-            className="fixed top-14 left-1/2 -translate-x-1/2 lg:left-[264px] lg:right-[458px] lg:translate-x-0 z-30 bg-[#1d1e26]/95 border border-zinc-700 rounded-2xl shadow-2xl px-3 py-1.5 flex flex-wrap items-center justify-center gap-2 text-xs text-zinc-100 max-w-[92vw] lg:max-w-none w-fit mx-auto"
-            role="toolbar"
-            aria-label={`Controles do token ${selectedToken.nome}`}
-          >
-            {/* Editable Token Name & Avatar / Light Icon */}
-            <div className="flex items-center gap-2 pr-2 border-r border-zinc-700">
-              {selectedToken.ehFonteDeLuz ? (
-                <div className="w-7 h-7 rounded-full bg-amber-500/20 border border-amber-400 flex items-center justify-center shrink-0">
-                  <Flame className="w-4 h-4 text-amber-300" />
-                </div>
-              ) : (
-                <img
-                  src={selectedToken.imagemUrl}
-                  alt={selectedToken.nome}
-                  className="w-7 h-7 rounded-full border shrink-0"
-                  style={{ borderColor: selectedToken.cor }}
-                />
-              )}
-              <div>
-                <div className="flex items-center gap-1">
-                  <input
-                    type="text"
-                    aria-label="Renomear Token"
-                    value={selectedToken.nome}
-                    onChange={(e) =>
-                      onUpdateToken({
-                        ...selectedToken,
-                        nome: e.target.value,
-                      })
-                    }
-                    title="Clique para editar o nome"
-                    className="font-bold text-white bg-transparent border-b border-transparent hover:border-zinc-600 focus:border-violet-400 focus:outline-none w-28 text-xs"
-                  />
-                  <Edit3 className="w-3 h-3 text-zinc-400 shrink-0" />
-                </div>
-                <div className="text-[10px] font-mono text-zinc-400">
-                  Pos: ({Math.round(selectedToken.x)}, {Math.round(selectedToken.y)})
-                </div>
-              </div>
-            </div>
+      {/* Interactive Map Text Style Toolbar — Shown when Text tool is active or a text item is selected */}
+      <MapTextStyleToolbar
+        activeToolIsText={activeTool === 'text'}
+        selectedText={selectedTextDrawing}
+        draftStyle={draftTextStyle}
+        playersPanelOpen={playersPanelOpen}
+        sidebarOpen={sidebarOpen}
+        focusInputTrigger={focusTextInputTrigger}
+        onChangeDraftStyle={(patch) =>
+          setDraftTextStyle((prev) => normalizeMapTextStyle({ ...prev, ...patch }))
+        }
+        onUpdateSelectedText={(updated) => {
+          onUpdateDrawing?.(updated);
+        }}
+        onDuplicateSelectedText={(drawing) => {
+          const basePt = drawing.pontos[0] || { x: mapWidthPx / 2, y: mapHeightPx / 2 };
+          const copy = createMapTextDrawing({
+            x: basePt.x + 28,
+            y: basePt.y + 28,
+            texto: drawing.texto || 'Novo Texto',
+            autor: currentUserName,
+            style: normalizeMapTextStyle(drawing),
+          });
+          onAddDrawing(copy);
+          setSelectedTextId(copy.id);
+        }}
+        onDeleteSelectedText={(drawingId) => {
+          onDeleteDrawing?.(drawingId);
+          setSelectedTextId(null);
+        }}
+        onCloseToolbar={() => {
+          setSelectedTextId(null);
+          if (activeTool === 'text') {
+            onChangeActiveTool?.('hand');
+          }
+        }}
+      />
 
-            {/* Light Source Radius in ft (1 square = 5ft — Visible to Everyone!) */}
-            <div
-              className="flex items-center gap-1.5"
-              title="Luz em pés (ft) — 1 quadrado = 5ft (Visível para TODOS os jogadores na Névoa)"
-            >
-              <Flame className="w-4 h-4 text-amber-400" />
-              <span className="text-zinc-300">Luz:</span>
-              {!selectedToken.ehFonteDeLuz && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateToken({
-                      ...selectedToken,
-                      luzQuadrados: selectedToken.luzQuadrados > 0 ? 0 : 4,
-                    })
-                  }
-                  className={`px-2 py-1 rounded-lg font-mono font-semibold cursor-pointer ${
-                    selectedToken.luzQuadrados > 0
-                      ? 'bg-amber-500/25 border border-amber-500/60 text-amber-300'
-                      : 'bg-zinc-800 text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  {selectedToken.luzQuadrados > 0
-                    ? `Tocha (${Math.round((selectedToken.luzQuadrados || 0) * 5)}ft)`
-                    : '+ Add Luz'}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() =>
-                  onUpdateToken({
-                    ...selectedToken,
-                    luzQuadrados: Math.max(0, (selectedToken.luzQuadrados || 0) - 1),
-                  })
-                }
-                title="Diminuir Luz (-5ft)"
-                className="w-6 h-6 rounded bg-zinc-800 hover:bg-amber-600/30 text-amber-300 flex items-center justify-center cursor-pointer"
-              >
-                <Minus className="w-3.5 h-3.5" />
-              </button>
-              <div className="flex items-center bg-[#14151c] border border-zinc-700 rounded px-1.5 py-0.5">
-                <input
-                  type="number"
-                  min={0}
-                  max={120}
-                  step={5}
-                  aria-label="Raio de luz em ft"
-                  value={Math.round((selectedToken.luzQuadrados || 0) * 5)}
-                  onChange={(e) =>
-                    onUpdateToken({
-                      ...selectedToken,
-                      luzQuadrados: Math.max(0, (Number(e.target.value) || 0) / 5),
-                    })
-                  }
-                  className="w-10 text-center font-mono bg-transparent text-amber-300 focus:outline-none"
-                />
-                <span className="text-[10px] font-mono text-amber-400/80">ft</span>
-              </div>
-              <button
-                type="button"
-                onClick={() =>
-                  onUpdateToken({
-                    ...selectedToken,
-                    luzQuadrados: Math.min(24, (selectedToken.luzQuadrados || 0) + 1),
-                  })
-                }
-                title="Aumentar Luz (+5ft)"
-                className="w-6 h-6 rounded bg-zinc-800 hover:bg-amber-600/30 text-amber-300 flex items-center justify-center cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
-            </div>
+      {/* Owlbear-Style Manual Area Fog Toolbar (GM only) */}
+      {userRole === 'mestre' && activeTool === 'fog' && (
+        <FogToolOverlay
+          sidebarOpen={sidebarOpen}
+          playersPanelOpen={playersPanelOpen}
+          brushMode={fogBrushMode}
+          onChangeBrushMode={(mode) => {
+            setFogBrushMode(mode);
+            setFogPolyPoints([]);
+            setFogPolyCursor(null);
+            setFogRectDraft(null);
+            fogRectDraftRef.current = null;
+            setFogPencilPoints([]);
+            fogPencilPointsRef.current = [];
+            setActiveFogPencilStroke([]);
+            activeFogPencilStrokeRef.current = [];
+          }}
+          fullMapFogActive={Boolean(scene.nevoaAtiva)}
+          onToggleFullMapFog={onToggleSceneFog}
+          manualAreaCount={(scene.nevoaAreasManuais || []).length}
+          polyVertexCount={fogPolyPoints.length}
+          onFinishPolygon={finishFogPolygon}
+          onCancelPolygon={() => {
+            setFogPolyPoints([]);
+            setFogPolyCursor(null);
+          }}
+          pencilHasStroke={fogPencilDisplayPoints.length > 0}
+          pencilClosure={fogPencilClosure}
+          onConcludePencil={concludeFogPencil}
+          onCancelPencil={() => {
+            setFogPencilPoints([]);
+            fogPencilPointsRef.current = [];
+            setActiveFogPencilStroke([]);
+            activeFogPencilStrokeRef.current = [];
+          }}
+          onUndoLastArea={() => onUndoFogArea?.()}
+          onClearAllAreas={() => onClearFogAreas?.()}
+          onCloseTool={() => onChangeActiveTool?.('hand')}
+        />
+      )}
 
-            {/* Smooth Light Falloff Parameter (0 = uniform to 1 = fast decay, default 0.5) */}
-            {(selectedToken.luzQuadrados > 0 || selectedToken.visaoQuadrados > 0) && (
-              <div
-                className="flex items-center gap-1.5 bg-[#14151c] border border-zinc-700/80 rounded-lg px-2 py-1"
-                title="Suavidade do Falloff da Luz/Visão (0 = mais uniforme até a borda · 0.5 = natural · 1 = apaga mais rápido)"
-              >
-                <span className="text-[10px] text-zinc-400">Falloff:</span>
-                <input
-                  type="range"
-                  data-testid="light-falloff-slider"
-                  aria-label="Suavidade do falloff da luz"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={selectedToken.luzFalloff ?? 0.5}
-                  onChange={(e) =>
-                    onUpdateToken({
-                      ...selectedToken,
-                      luzFalloff: Number(e.target.value),
-                    })
-                  }
-                  className="w-14 accent-amber-400 cursor-pointer"
-                />
-                <span className="text-[10px] font-mono text-amber-300 tabular-nums">
-                  {(selectedToken.luzFalloff ?? 0.5).toFixed(2)}
-                </span>
-              </div>
-            )}
+      {/* Right-Click Vertical Token Context Menu (Ver informação, Ver ficha, Bloquear, Apagar) */}
+      {contextMenuToken && (
+        <TokenContextMenu
+          token={contextMenuToken}
+          anchorRect={getTokenViewportAnchorRect(contextMenuToken)}
+          sidebarOpen={sidebarOpen}
+          userRole={userRole}
+          canOpenSheet={Boolean(
+            contextMenuToken.fichaId &&
+              (userRole === 'mestre' || contextMenuToken.fichaId === activePlayingSheetId)
+          )}
+          canManageLockAndDelete={Boolean(
+            userRole === 'mestre' || contextMenuToken.ehFonteDeLuz
+          )}
+          onOpenInfo={() => {
+            setInfoPopoverTokenId(contextMenuToken.id);
+            setContextMenuTokenId(null);
+          }}
+          onOpenSheet={() => {
+            if (contextMenuToken.fichaId) {
+              onOpenSheet(contextMenuToken.fichaId);
+            }
+          }}
+          onToggleLock={() =>
+            onUpdateToken({
+              ...contextMenuToken,
+              bloqueado: !contextMenuToken.bloqueado,
+            })
+          }
+          onDelete={() => {
+            onDeleteToken(contextMenuToken.id);
+            setContextMenuTokenId(null);
+            setInfoPopoverTokenId(null);
+          }}
+          onClose={() => setContextMenuTokenId(null)}
+        />
+      )}
 
-            {!selectedToken.ehFonteDeLuz && (
-              <>
-                {/* Vision Radius in Fog of War in ft (1 square = 5ft — Exclusive to Own Player & GM) */}
-                <div
-                  className="flex items-center gap-1.5"
-                  title="Visão Exclusiva do Personagem em pés (ft) — 1 quadrado = 5ft (Somente o próprio jogador e o Mestre veem)"
-                >
-                  <Eye className="w-4 h-4 text-violet-400" />
-                  <span className="text-zinc-300">Visão:</span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onUpdateToken({
-                        ...selectedToken,
-                        visaoQuadrados: Math.max(0, (selectedToken.visaoQuadrados || 0) - 1),
-                      })
-                    }
-                    title="Diminuir Visão (-5ft)"
-                    className="w-6 h-6 rounded bg-zinc-800 hover:bg-violet-600/30 text-violet-300 flex items-center justify-center cursor-pointer"
-                  >
-                    <Minus className="w-3.5 h-3.5" />
-                  </button>
-                  <div className="flex items-center bg-[#14151c] border border-zinc-700 rounded px-1.5 py-0.5">
-                    <input
-                      type="number"
-                      min={0}
-                      max={120}
-                      step={5}
-                      aria-label="Raio de visão em ft"
-                      value={Math.round((selectedToken.visaoQuadrados || 0) * 5)}
-                      onChange={(e) =>
-                        onUpdateToken({
-                          ...selectedToken,
-                          visaoQuadrados: Math.max(0, (Number(e.target.value) || 0) / 5),
-                        })
-                      }
-                      className="w-10 text-center font-mono bg-transparent text-violet-300 focus:outline-none"
-                    />
-                    <span className="text-[10px] font-mono text-violet-400/80">ft</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onUpdateToken({
-                        ...selectedToken,
-                        visaoQuadrados: Math.min(24, (selectedToken.visaoQuadrados || 0) + 1),
-                      })
-                    }
-                    title="Aumentar Visão (+5ft)"
-                    className="w-6 h-6 rounded bg-zinc-800 hover:bg-violet-600/30 text-violet-300 flex items-center justify-center cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                {/* Quick D&D 5e Conditions Selector on Token HUD */}
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setShowHudConditions((p) => !p)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer border ${
-                      (selectedToken.condicoes?.length || 0) > 0
-                        ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
-                        : 'bg-zinc-800 border-zinc-700 text-zinc-300 hover:text-white'
-                    }`}
-                    title="Gerenciar Condições de Status (D&D 5e) no Token"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    Condições
-                    {(selectedToken.condicoes?.length || 0) > 0
-                      ? ` (${selectedToken.condicoes.length})`
-                      : ''}
-                  </button>
-                  {showHudConditions && (
-                    <div className="absolute top-9 left-0 z-50 w-72 bg-[#181922] border border-zinc-700 rounded-xl shadow-2xl p-2.5 grid grid-cols-2 gap-1">
-                      {DND_CONDITIONS.map((cond) => {
-                        const active = hasConditionInList(selectedToken.condicoes, cond.key);
-                        return (
-                          <button
-                            key={cond.key}
-                            type="button"
-                            onClick={() =>
-                              onUpdateToken({
-                                ...selectedToken,
-                                condicoes: toggleConditionInList(
-                                  selectedToken.condicoes,
-                                  cond.key
-                                ),
-                              })
-                            }
-                            title={`${cond.label}: ${cond.resumo}`}
-                            className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-medium cursor-pointer ${
-                              active
-                                ? 'bg-zinc-900 text-white border-amber-400'
-                                : 'bg-[#12131a] border-zinc-800 text-zinc-400 hover:text-white'
-                            }`}
-                          >
-                            <span>{cond.icon}</span>
-                            <span className="truncate">{cond.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {/* Token Size Selector (1x1, 2x2, 3x3) */}
-                {userRole === 'mestre' && (
-                  <select
-                    aria-label="Tamanho do Token"
-                    value={selectedToken.larguraQuadrados}
-                    onChange={(e) => {
-                      const sz = Number(e.target.value) || 1;
-                      onUpdateToken({
-                        ...selectedToken,
-                        larguraQuadrados: sz,
-                        alturaQuadrados: sz,
-                      });
-                    }}
-                    title="Tamanho do Token na Grade"
-                    className="bg-[#14151c] border border-zinc-700 rounded-lg px-2 py-1 text-xs font-mono text-zinc-200 cursor-pointer"
-                  >
-                    <option value={1}>1×1 (5ft)</option>
-                    <option value={2}>2×2 (10ft)</option>
-                    <option value={3}>3×3 (15ft)</option>
-                    <option value={4}>4×4 (20ft)</option>
-                  </select>
-                )}
-
-                {/* GM Manual Hide Toggle */}
-                {userRole === 'mestre' && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onUpdateToken({
-                        ...selectedToken,
-                        ocultoParaJogadores: !selectedToken.ocultoParaJogadores,
-                      })
-                    }
-                    className={`px-2 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer ${
-                      selectedToken.ocultoParaJogadores
-                        ? 'bg-amber-600/30 text-amber-200 border border-amber-500/50'
-                        : 'bg-zinc-800 text-zinc-300 hover:text-white'
-                    }`}
-                    title="Ocultar/Revelar manualmente para os jogadores"
-                  >
-                    <EyeOff className="w-3.5 h-3.5" />
-                    {selectedToken.ocultoParaJogadores ? 'Invisível' : 'Visível'}
-                  </button>
-                )}
-
-                {/* Quick HP Adjustment */}
-                {selectedToken.pvAtual !== undefined && (
-                  <div className="flex items-center gap-1">
-                    <Heart className="w-3.5 h-3.5 text-emerald-400" />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onUpdateToken({
-                          ...selectedToken,
-                          pvAtual: Math.max(0, (selectedToken.pvAtual || 0) - 2),
-                        })
-                      }
-                      className="px-1.5 py-0.5 rounded bg-rose-950/60 text-rose-300 hover:bg-rose-800 font-mono cursor-pointer"
-                    >
-                      -2
-                    </button>
-                    <span className="font-mono text-zinc-200 tabular-nums">
-                      {selectedToken.pvAtual}/{selectedToken.pvMaximo}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onUpdateToken({
-                          ...selectedToken,
-                          pvAtual: Math.min(
-                            selectedToken.pvMaximo || 99,
-                            (selectedToken.pvAtual || 0) + 2
-                          ),
-                        })
-                      }
-                      className="px-1.5 py-0.5 rounded bg-emerald-950/60 text-emerald-300 hover:bg-emerald-800 font-mono cursor-pointer"
-                    >
-                      +2
-                    </button>
-                  </div>
-                )}
-
-                {/* Open Linked Character Sheet */}
-                {selectedToken.fichaId && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenSheet(selectedToken.fichaId!)}
-                    className="px-2.5 py-1 rounded-lg bg-violet-600 hover:bg-violet-500 text-white font-semibold flex items-center gap-1 cursor-pointer"
-                  >
-                    <BookOpen className="w-3.5 h-3.5" />
-                    Ficha 5e
-                  </button>
-                )}
-              </>
-            )}
-
-            {/* Lock / Delete Token or Light Source */}
-            {(userRole === 'mestre' || selectedToken.ehFonteDeLuz) && (
-              <>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateToken({
-                      ...selectedToken,
-                      bloqueado: !selectedToken.bloqueado,
-                    })
-                  }
-                  className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 cursor-pointer"
-                  title={selectedToken.bloqueado ? 'Desbloquear Posição' : 'Bloquear Posição'}
-                >
-                  {selectedToken.bloqueado ? (
-                    <Lock className="w-3.5 h-3.5" />
-                  ) : (
-                    <Unlock className="w-3.5 h-3.5" />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onDeleteToken(selectedToken.id)}
-                  className="p-1.5 rounded-lg bg-zinc-800 hover:bg-rose-900/60 text-zinc-400 hover:text-rose-300 cursor-pointer"
-                  title="Apagar do mapa"
-                  aria-label={`Remover ${selectedToken.nome}`}
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </>
-            )}
-          </div>
-        )}
+      {/* Side-Anchored Token Info Popover (Opened ONLY when clicking "Ver informação" in right-click menu) */}
+      {infoPopoverToken && (
+        <TokenInfoPopover
+          token={infoPopoverToken}
+          anchorRect={getTokenViewportAnchorRect(infoPopoverToken)}
+          sidebarOpen={sidebarOpen}
+          userRole={userRole}
+          onUpdateToken={onUpdateToken}
+          onClose={() => setInfoPopoverTokenId(null)}
+        />
+      )}
     </div>
   );
 };

@@ -1,13 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   User,
-  Calendar,
-  MapPin,
-  Trophy,
-  Swords,
-  Dices,
-  Shield,
-  Box,
   UserPlus,
   MoreVertical,
   Hand,
@@ -18,11 +11,7 @@ import {
   Undo2,
   Redo2,
   ChevronDown,
-  Music,
   Flame,
-  LayoutGrid,
-  Lock,
-  BookOpen,
   BrickWall,
   DoorOpen,
   Copy,
@@ -33,6 +22,7 @@ import {
   EyeOff,
   LogIn,
   LogOut,
+  Users,
 } from 'lucide-react';
 import {
   auth,
@@ -49,6 +39,9 @@ import {
   publishLiveTokenDrag,
   clearLiveTokenDrag,
   subscribeToRoomLiveTokens,
+  publishRoomPresence,
+  clearRoomPresence,
+  subscribeToRoomPresence,
   mediaMemoryCache,
   mediaReverseCache,
   saveMediaDocsToFirestore,
@@ -66,7 +59,9 @@ import {
   type AcceptedPacketMeta,
 } from './utils/liveTokenSync.ts';
 import {
+  DEFAULT_CAMPAIGN_COVER_URL,
   INITIAL_CAMPAIGN_STATE,
+  SVG_CAMPAIGN_COVER,
   sanitizeLegacyCampaignState,
 } from './data/initialCampaign.ts';
 import type {
@@ -117,7 +112,6 @@ import { RightQuestPortalSidebar } from './components/RightQuestPortalSidebar.ts
 import { CharacterSheetDrawer } from './components/CharacterSheetDrawer.tsx';
 import { CampaignHubModal } from './components/CampaignHubModal.tsx';
 import {
-  OwlbearRoomsScreen,
   loadSavedOwlbearRooms,
   sanitizeSavedRoomsList,
   saveOwlbearRooms,
@@ -125,9 +119,26 @@ import {
 } from './components/OwlbearRoomsScreen.tsx';
 import { PersistentAudioEngine } from './components/PersistentAudioEngine.tsx';
 import { RollPortalLoadingScreen } from './components/RollPortalLoadingScreen.tsx';
+import { RollPortalLoginScreen } from './components/RollPortalLoginScreen.tsx';
+import { RollPortalDashboard } from './components/RollPortalDashboard.tsx';
+import { RollPortalBrandMark } from './components/RollPortalBrandMark.tsx';
+import {
+  applyUserPreferencesToDocument,
+  loadLocalUserPreferences,
+  resolveEffectiveFpsMode,
+  sanitizeUserPreferences,
+  saveLocalUserPreferences,
+  type RollPortalUserPreferences,
+} from './utils/userPreferences.ts';
+import {
+  ONLINE_PRESENCE_STALE_MS,
+  buildSheetAvailabilityList,
+  mergeOnlinePlayers,
+  sanitizePlayerDisplayName,
+  type OnlinePlayerPresence,
+} from './utils/tabletopPolish.ts';
 
 const USER_ROLE_STORAGE_KEY = 'owlbear_quest_user_role_v1';
-const FPS_MODE_STORAGE_KEY = 'rollportal_fps_mode_v1';
 const TAB_SESSION_ID_STORAGE_KEY = 'rollportal_tab_session_id_v1';
 
 const clientSessionIdSingleton = (() => {
@@ -164,38 +175,98 @@ export default function App() {
     )
   );
 
-  // Toggle to hide/show the top-left Players & Mestre/Jogador panel
-  const [playersPanelOpen, setPlayersPanelOpen] = useState<boolean>(true);
-  // Toggle to minimize/collapse the top-left HUD bar so it never obstructs map view
-  const [topBarCollapsed, setTopBarCollapsed] = useState<boolean>(false);
+  // Personal user preferences (localStorage + synced to /users/{uid}.preferences when signed in)
+  const [userPreferences, setUserPreferences] = useState<RollPortalUserPreferences>(() =>
+    loadLocalUserPreferences()
+  );
 
-  // 7-second RollPortal intro loading screen (can be skipped via ?skipIntro=1 for automated tests)
+  // Toggle to hide/show the top-left Players & Mestre/Jogador panel
+  const [playersPanelOpen, setPlayersPanelOpen] = useState<boolean>(
+    () => userPreferences.tabletop.startPlayersPanelOpen
+  );
+  // Toggle to minimize/collapse the top-left HUD bar so it never obstructs map view
+  const [topBarCollapsed, setTopBarCollapsed] = useState<boolean>(
+    () => userPreferences.tabletop.startTopBarCollapsed
+  );
+
+  // Real readiness flags for the RollPortal loading screen
+  const [authInitialized, setAuthInitialized] = useState<boolean>(false);
+  const [roomsHydrated, setRoomsHydrated] = useState<boolean>(false);
+
+  // Launch query flags (automated tabletop tests & localhost-only dev preview)
+  const [isDirectTabletopLaunch] = useState<boolean>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return (
+      params.get('autostart') === '1' ||
+      params.get('tabletop') === '1' ||
+      params.get('hub') === '1'
+    );
+  });
+  const [isLocalDashboardPreview] = useState<boolean>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const isLocalhost =
+      window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+    return isLocalhost && params.get('previewDashboard') === '1';
+  });
+
+  // Temporary guest access option from Login screen ("Acessar sem conta")
+  const [guestAccess, setGuestAccess] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem('rollportal_guest_access_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const guestAccessRef = useRef<boolean>(guestAccess);
+  guestAccessRef.current = guestAccess;
+
+  // RollPortal loading screen (shown during authenticated boot / post-login hydration ~7s)
   const [showIntroLoading, setShowIntroLoading] = useState<boolean>(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get('skipIntro') !== '1';
   });
 
-  // Configurable FPS Mode ('60' | '120' | '240' | 'unlimited' — defaults to 'unlimited')
-  const [fpsMode, setFpsMode] = useState<FpsMode>(() => {
-    try {
-      const saved = localStorage.getItem(FPS_MODE_STORAGE_KEY);
-      if (saved === '60' || saved === '120' || saved === '240' || saved === 'unlimited') {
-        return saved;
-      }
-    } catch {
-      // ignore
-    }
-    return 'unlimited';
-  });
+  // Room entry loading screen (~5.5s with GM's campaign cover + "Sua aventura começa aqui!!")
+  // Triggered when clicking "Entrar na sala" or "Continuar aventura" in the dashboard
+  const [roomEntryLoading, setRoomEntryLoading] = useState<{
+    roomCode: string;
+    title: string;
+    coverUrl: string;
+  } | null>(null);
 
-  const handleChangeFpsMode = (nextMode: FpsMode) => {
-    setFpsMode(nextMode);
-    try {
-      localStorage.setItem(FPS_MODE_STORAGE_KEY, nextMode);
-    } catch {
-      // ignore
-    }
-  };
+  // Configurable FPS Mode driven directly by Configurações -> Desempenho
+  const fpsMode: FpsMode = resolveEffectiveFpsMode(userPreferences.performance);
+
+  // Apply appearance, accessibility, and performance attributes to <html>
+  useEffect(() => {
+    applyUserPreferencesToDocument(userPreferences);
+  }, [userPreferences]);
+
+  const handleUpdateUserPreferences = useCallback(
+    (nextPrefs: RollPortalUserPreferences) => {
+      const sanitized = sanitizeUserPreferences(nextPrefs);
+      setUserPreferences(sanitized);
+      saveLocalUserPreferences(sanitized);
+      setPlayersPanelOpen(sanitized.tabletop.startPlayersPanelOpen);
+      setTopBarCollapsed(sanitized.tabletop.startTopBarCollapsed);
+
+      const currentUser = auth.currentUser;
+      if (currentUser) {
+        setDoc(
+          doc(db, 'users', currentUser.uid),
+          sanitizeForFirestore({
+            ownerId: currentUser.uid,
+            preferences: sanitized,
+            updatedAt: Date.now(),
+          }),
+          { merge: true }
+        ).catch((err) => {
+          handleFirestoreError(err, OperationType.WRITE, `users/${currentUser.uid}`);
+        });
+      }
+    },
+    []
+  );
 
   // UI Navigation States:
   // Normal flow: Tela Inicial de Salas (`showRoomsScreen`) -> Campaign Hub (`showCampaignHub`) -> Mesa Tática
@@ -272,12 +343,43 @@ export default function App() {
 
   // Ephemeral Live Token Drag State (received from Firebase RTDB / BroadcastChannel / WS)
   const [remoteLiveDrags, setRemoteLiveDrags] = useState<Record<string, LiveTokenDragPacket>>({});
+  // Online players presence map for the active room (never stores or exposes emails)
+  const [remoteRoomPresences, setRemoteRoomPresences] = useState<
+    Record<string, OnlinePlayerPresence>
+  >({});
   const lastAcceptedPacketRef = useRef<Record<string, AcceptedPacketMeta>>({});
   const currentlyDraggingTokenIdRef = useRef<string | null>(null);
   const sessionIdRef = useRef<string>(sessionId);
   useEffect(() => {
     sessionIdRef.current = sessionId;
   }, [sessionId]);
+
+  const sanitizedLocalUserName = useMemo(
+    () => sanitizePlayerDisplayName(userName, 'Aventureiro'),
+    [userName]
+  );
+
+  const onlinePlayersInRoom = useMemo(
+    () =>
+      mergeOnlinePlayers(
+        {
+          sessionId,
+          nome: sanitizedLocalUserName,
+          papel: userRole,
+          fichaAtivaId: userRole === 'jogador' ? activePlayingSheetId : null,
+          lastSeen: Date.now(),
+        },
+        remoteRoomPresences,
+        Date.now(),
+        ONLINE_PRESENCE_STALE_MS
+      ),
+    [sessionId, sanitizedLocalUserName, userRole, activePlayingSheetId, remoteRoomPresences]
+  );
+
+  const sheetAvailabilityList = useMemo(
+    () => buildSheetAvailabilityList(campaign.fichas, sessionId),
+    [campaign.fichas, sessionId]
+  );
 
   const activeScene: MapScene =
     campaign.cenas.find((c) => c.id === campaign.cenaAtivaId) || campaign.cenas[0];
@@ -373,15 +475,65 @@ export default function App() {
   };
 
   // Firebase Auth listener + Google Login / Logout handlers
+  const prevAuthUidRef = useRef<string | null>(auth.currentUser?.uid || null);
   useEffect(() => {
     const unsubAuth = onAuthStateChanged(auth, (u) => {
+      const prevUid = prevAuthUidRef.current;
+      const nextUid = u?.uid || null;
+      prevAuthUidRef.current = nextUid;
+
       setFirebaseUser(u);
-      if (u && u.displayName) {
-        setUserName(u.displayName);
+      setAuthInitialized(true);
+
+      if (!u) {
+        setRoomsHydrated(true);
+        if (!isDirectTabletopLaunch && !isLocalDashboardPreview && !guestAccessRef.current) {
+          setShowIntroLoading(false);
+          setShowCampaignHub(false);
+          setShowRoomsScreen(true);
+        }
+      } else {
+        setGuestAccess(false);
+        try {
+          sessionStorage.removeItem('rollportal_guest_access_v1');
+        } catch {
+          // ignore
+        }
+        if (u.displayName) {
+          setUserName(sanitizePlayerDisplayName(u.displayName, 'Aventureiro'));
+        }
+        // When transitioning from unauthenticated login screen -> signed in, show loading while rooms hydrate
+        if (!prevUid && !isDirectTabletopLaunch) {
+          const skipIntro = new URLSearchParams(window.location.search).get('skipIntro') === '1';
+          setRoomsHydrated(false);
+          setShowRoomsScreen(true);
+          setShowCampaignHub(false);
+          if (!skipIntro) {
+            setShowIntroLoading(true);
+          }
+        }
       }
     });
     return () => unsubAuth();
-  }, []);
+  }, [isDirectTabletopLaunch, isLocalDashboardPreview]);
+
+  const handleContinueWithoutAccount = () => {
+    setAuthError('');
+    guestAccessRef.current = true;
+    setGuestAccess(true);
+    try {
+      sessionStorage.setItem('rollportal_guest_access_v1', '1');
+    } catch {
+      // ignore
+    }
+    setRoomsHydrated(true);
+    setShowCampaignHub(false);
+    setShowRoomsScreen(true);
+    const skipIntro = new URLSearchParams(window.location.search).get('skipIntro') === '1';
+    if (!skipIntro) {
+      setShowIntroLoading(true);
+    }
+  };
 
   const handleGoogleLogin = async () => {
     setAuthError('');
@@ -395,15 +547,28 @@ export default function App() {
 
   const handleGoogleLogout = async () => {
     setAuthError('');
+    guestAccessRef.current = false;
+    setGuestAccess(false);
     try {
-      await logoutFirebase();
+      sessionStorage.removeItem('rollportal_guest_access_v1');
+    } catch {
+      // ignore
+    }
+    try {
+      if (auth.currentUser) {
+        await logoutFirebase();
+      }
+      setShowCampaignHub(false);
+      setShowRoomsScreen(true);
+      setShowIntroLoading(false);
+      setRoomEntryLoading(null);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setAuthError(`Erro ao sair: ${msg}`);
     }
   };
 
-  // Real-time Firestore listener (onSnapshot) for User Rooms (/users/{uid})
+  // Real-time Firestore listener (onSnapshot) for User Rooms & Preferences (/users/{uid})
   useEffect(() => {
     if (!firebaseUser) return;
     const userDocPath = `users/${firebaseUser.uid}`;
@@ -412,6 +577,7 @@ export default function App() {
     const unsub = onSnapshot(
       userDocRef,
       (snap) => {
+        setRoomsHydrated(true);
         if (!snap.exists()) {
           // Seed initial user profile & rooms in Firestore
           saveOwlbearRooms(owlbearRooms);
@@ -427,8 +593,14 @@ export default function App() {
             saveOwlbearRooms(cleaned);
           }
         }
+        if (data.preferences && typeof data.preferences === 'object') {
+          const syncedPrefs = sanitizeUserPreferences(data.preferences);
+          setUserPreferences(syncedPrefs);
+          saveLocalUserPreferences(syncedPrefs);
+        }
       },
       (err) => {
+        setRoomsHydrated(true);
         handleFirestoreError(err, OperationType.GET, userDocPath);
       }
     );
@@ -944,6 +1116,90 @@ export default function App() {
     handleRemoteTokenDragCleared,
   ]);
 
+  // Real-time online players presence heartbeat & subscription (privacy-safe: zero emails)
+  useEffect(() => {
+    const roomCode = campaign.codigoSala;
+    if (!roomCode) return;
+
+    const buildLocalPresence = (): OnlinePlayerPresence => ({
+      sessionId,
+      nome: sanitizePlayerDisplayName(userName, 'Aventureiro'),
+      papel: userRole,
+      fichaAtivaId: userRole === 'jogador' ? activePlayingSheetId : null,
+      lastSeen: Date.now(),
+    });
+
+    const emitPresence = () => {
+      const payload = buildLocalPresence();
+      if (firebaseUser) {
+        publishRoomPresence(roomCode, payload);
+      }
+      if (bcRef.current) {
+        try {
+          bcRef.current.postMessage({
+            type: 'presence:ping',
+            roomCode,
+            payload,
+          });
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    emitPresence();
+    const unsubPresence = firebaseUser
+      ? subscribeToRoomPresence(roomCode, (remoteMap) => {
+          setRemoteRoomPresences((prev) => ({
+            ...prev,
+            ...remoteMap,
+          }));
+        })
+      : () => {};
+
+    const heartbeatId = window.setInterval(() => {
+      emitPresence();
+      const now = Date.now();
+      setRemoteRoomPresences((prev) => {
+        let changed = false;
+        const next: Record<string, OnlinePlayerPresence> = {};
+        for (const [sid, p] of Object.entries(prev)) {
+          if (now - p.lastSeen <= ONLINE_PRESENCE_STALE_MS) {
+            next[sid] = p;
+          } else {
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }, 15000);
+
+    const handleBeforeUnload = () => {
+      if (firebaseUser) {
+        clearRoomPresence(roomCode, sessionId);
+      }
+      if (bcRef.current) {
+        try {
+          bcRef.current.postMessage({
+            type: 'presence:leave',
+            roomCode,
+            payload: { sessionId },
+          });
+        } catch {
+          // ignore
+        }
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.clearInterval(heartbeatId);
+      unsubPresence();
+      handleBeforeUnload();
+    };
+  }, [firebaseUser, campaign.codigoSala, sessionId, userName, userRole, activePlayingSheetId]);
+
   // Re-register room on WebSocket whenever user switches room
   useEffect(() => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN && campaign.codigoSala) {
@@ -975,7 +1231,27 @@ export default function App() {
         const msgRoom = ev.data?.roomCode || ev.data?.payload?.codigoSala || ev.data?.payload?.roomCode;
         if (!matchesCurrentRoom(msgRoom)) return;
 
-        if (ev.data?.type === 'token:live_drag' && ev.data.payload) {
+        if (ev.data?.type === 'presence:ping' && ev.data.payload?.sessionId) {
+          const incoming = ev.data.payload as OnlinePlayerPresence;
+          if (incoming.sessionId !== sessionIdRef.current) {
+            setRemoteRoomPresences((prev) => ({
+              ...prev,
+              [incoming.sessionId]: {
+                ...incoming,
+                nome: sanitizePlayerDisplayName(incoming.nome),
+                lastSeen: Date.now(),
+              },
+            }));
+          }
+        } else if (ev.data?.type === 'presence:leave' && ev.data.payload?.sessionId) {
+          const leftSid = ev.data.payload.sessionId as string;
+          setRemoteRoomPresences((prev) => {
+            if (!(leftSid in prev)) return prev;
+            const next = { ...prev };
+            delete next[leftSid];
+            return next;
+          });
+        } else if (ev.data?.type === 'token:live_drag' && ev.data.payload) {
           handleIncomingLivePacket(ev.data.payload as LiveTokenDragPacket);
         } else if (ev.data?.type === 'token:live_clear' && ev.data.payload?.tokenId) {
           handleRemoteTokenDragCleared(ev.data.payload.tokenId);
@@ -1475,11 +1751,12 @@ export default function App() {
   };
 
   const handleSelectAndClaimSheet = (sheetId: string) => {
+    const cleanClaimerName = sanitizePlayerDisplayName(userName, 'Jogador');
     const claimResult = claimCharacterSheetForPlayer(
       campaign.fichas,
       sheetId,
       sessionId,
-      userName,
+      cleanClaimerName,
       userRole
     );
     if (!claimResult.claimed) {
@@ -1498,7 +1775,7 @@ export default function App() {
           prev.fichas,
           sheetId,
           sessionId,
-          userName,
+          cleanClaimerName,
           userRole
         );
         return res.claimed ? { ...prev, fichas: res.updatedSheets } : prev;
@@ -1913,18 +2190,68 @@ export default function App() {
     });
   };
 
+  const mustShowLoginScreen =
+    authInitialized &&
+    !firebaseUser &&
+    !guestAccess &&
+    !isDirectTabletopLaunch &&
+    !isLocalDashboardPreview;
+
+  const shouldShowLoadingOverlay =
+    showIntroLoading &&
+    !mustShowLoginScreen &&
+    (!authInitialized ||
+      Boolean(firebaseUser) ||
+      guestAccess ||
+      isDirectTabletopLaunch ||
+      isLocalDashboardPreview);
+
+  const activeRoomEntryBackdrop = roomEntryLoading
+    ? campaign.codigoSala === roomEntryLoading.roomCode &&
+      campaign.capaCampanhaUrl &&
+      campaign.capaCampanhaUrl !== SVG_CAMPAIGN_COVER
+      ? campaign.capaCampanhaUrl
+      : roomEntryLoading.coverUrl || DEFAULT_CAMPAIGN_COVER_URL
+    : DEFAULT_CAMPAIGN_COVER_URL;
+
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#191a21] text-zinc-100 select-none">
-      {/* TELA DE CARREGAMENTO ROLLPORTAL DE 7 SEGUNDOS COM CÍRCULO PONTILHADO RODANDO */}
-      {showIntroLoading && (
+    <div className="relative w-screen h-screen overflow-hidden bg-[#100F0D] text-[#E8E1D2] select-none">
+      {/* TELA DE CARREGAMENTO PÓS-LOGIN ROLLPORTAL (~7s) */}
+      {shouldShowLoadingOverlay && (
         <RollPortalLoadingScreen
-          durationMs={7000}
+          authReady={authInitialized}
+          dataReady={authInitialized && (!firebaseUser || roomsHydrated)}
+          minDisplayMs={6550}
+          maxWaitMs={7000}
+          message="Preparando sua aventura..."
           onFinish={() => setShowIntroLoading(false)}
         />
       )}
 
+      {/* TELA DE CARREGAMENTO AO ENTRAR NA SALA / CONTINUAR AVENTURA (~5.5s COM CAPA DO RPG) */}
+      {roomEntryLoading && (
+        <RollPortalLoadingScreen
+          testId="room-entry-loading-screen"
+          authReady={true}
+          dataReady={true}
+          minDisplayMs={5100}
+          maxWaitMs={5600}
+          customBackdropSrc={activeRoomEntryBackdrop}
+          campaignTitle={
+            campaign.codigoSala === roomEntryLoading.roomCode && campaign.nomeCampanha
+              ? campaign.nomeCampanha
+              : roomEntryLoading.title
+          }
+          message="Sua aventura começa aqui!!"
+          onFinish={() => setRoomEntryLoading(null)}
+        />
+      )}
+
       {/* PERSISTENT BACKGROUND AUDIO ENGINE (Plays audio invisibly even when tab or sidebar is closed) */}
-      <PersistentAudioEngine tracks={campaign.faixasMusica} />
+      <PersistentAudioEngine
+        tracks={campaign.faixasMusica}
+        audioPrefs={userPreferences.audio}
+      />
 
       {/* MAIN TACTICAL MAP CANVAS WITH DYNAMIC FOG, LIGHT & ACTIVE TURN LIGHTBULB 💡 */}
       <TacticalMapCanvas
@@ -1935,6 +2262,8 @@ export default function App() {
         activePlayingSheetId={activePlayingSheetId}
         fpsMode={fpsMode}
         activeTool={activeMapTool}
+        sidebarOpen={sidebarOpen}
+        playersPanelOpen={playersPanelOpen}
         zoom={zoom}
         pan={pan}
         onChangePan={setPan}
@@ -2036,6 +2365,7 @@ export default function App() {
             ),
           }));
         }}
+        currentUserName={sanitizedLocalUserName}
         onOpenSheet={(sheetId) => handleOpenSheetGuarded(sheetId)}
         onAddDrawing={(drawing) => {
           commitCampaignState((prev) => ({
@@ -2046,12 +2376,91 @@ export default function App() {
           }));
           setRedoDrawings([]);
         }}
+        onUpdateDrawing={(updatedDrawing) => {
+          commitCampaignState((prev) => ({
+            ...prev,
+            cenas: prev.cenas.map((c) =>
+              c.id === activeScene.id
+                ? {
+                    ...c,
+                    desenhos: c.desenhos.map((d) =>
+                      d.id === updatedDrawing.id ? updatedDrawing : d
+                    ),
+                  }
+                : c
+            ),
+          }));
+        }}
+        onDeleteDrawing={(drawingId) => {
+          commitCampaignState((prev) => ({
+            ...prev,
+            cenas: prev.cenas.map((c) =>
+              c.id === activeScene.id
+                ? {
+                    ...c,
+                    desenhos: c.desenhos.filter((d) => d.id !== drawingId),
+                  }
+                : c
+            ),
+          }));
+        }}
+        onChangeActiveTool={setActiveMapTool}
         onToggleSceneFog={() => {
           if (userRole !== 'mestre') return;
           commitCampaignState((prev) => ({
             ...prev,
             cenas: prev.cenas.map((c) =>
               c.id === activeScene.id ? { ...c, nevoaAtiva: !c.nevoaAtiva } : c
+            ),
+          }));
+        }}
+        onAddFogArea={(newArea) => {
+          if (userRole !== 'mestre') return;
+          commitCampaignState((prev) => ({
+            ...prev,
+            cenas: prev.cenas.map((c) =>
+              c.id === activeScene.id
+                ? { ...c, nevoaAreasManuais: [...(c.nevoaAreasManuais || []), newArea] }
+                : c
+            ),
+          }));
+        }}
+        onDeleteFogArea={(areaId) => {
+          if (userRole !== 'mestre') return;
+          commitCampaignState((prev) => ({
+            ...prev,
+            cenas: prev.cenas.map((c) =>
+              c.id === activeScene.id
+                ? {
+                    ...c,
+                    nevoaAreasManuais: (c.nevoaAreasManuais || []).filter(
+                      (a) => a.id !== areaId
+                    ),
+                  }
+                : c
+            ),
+          }));
+        }}
+        onUndoFogArea={() => {
+          if (userRole !== 'mestre') return;
+          commitCampaignState((prev) => ({
+            ...prev,
+            cenas: prev.cenas.map((c) =>
+              c.id === activeScene.id
+                ? {
+                    ...c,
+                    nevoaAreasManuais: (c.nevoaAreasManuais || []).slice(0, -1),
+                  }
+                : c
+            ),
+          }));
+        }}
+        onClearFogAreas={() => {
+          if (userRole !== 'mestre') return;
+          commitCampaignState((prev) => ({
+            ...prev,
+            cenas: prev.cenas.map((c) =>
+              c.id === activeScene.id ? { ...c, nevoaAreasManuais: [] } : c
             ),
           }));
         }}
@@ -2066,32 +2475,23 @@ export default function App() {
             onClick={() => setTopBarCollapsed(false)}
             title="Expandir barra superior do RollPortal"
             aria-label="Expandir barra superior"
-            className="w-fit bg-[#232530]/95 hover:bg-[#2c2f3e] border border-zinc-700/80 rounded-2xl px-2.5 py-1.5 shadow-2xl pointer-events-auto flex items-center gap-1.5 text-xs font-bold text-violet-200 hover:text-white transition-colors cursor-pointer"
+            className="w-fit bg-[#211E18]/95 hover:bg-[#2C281F] border border-[#373126] rounded-2xl px-2.5 py-1.5 shadow-2xl pointer-events-auto flex items-center gap-1.5 text-xs font-bold text-[#E3CB80] hover:text-[#E8E1D2] transition-colors cursor-pointer"
           >
-            <img
-              src="/assets/aistudio/rollportal-logo-96.png"
-              srcSet="/assets/aistudio/rollportal-logo-96.png 1x, /assets/aistudio/rollportal-logo-192.png 2x"
-              alt="RollPortal"
-              className="w-5 h-5 rounded-full object-contain"
-            />
+            <RollPortalBrandMark variant="symbol" className="w-5 h-5" />
             <span>RollPortal</span>
-            <ChevronDown className="w-3.5 h-3.5 text-violet-400" />
+            <ChevronDown className="w-3.5 h-3.5 text-[#C4A657]" />
           </button>
         ) : (
-        <div className="flex items-center gap-1 bg-[#232530]/95 border border-zinc-700/80 rounded-2xl px-2.5 py-1.5 shadow-2xl pointer-events-auto">
+        <div className="flex items-center gap-1.5 bg-[#211E18]/95 border border-[#373126] rounded-2xl px-2.5 py-1.5 shadow-2xl pointer-events-auto">
           <button
             type="button"
+            data-testid="hud-campaign-hub-logo-btn"
             onClick={() => setShowCampaignHub(true)}
             aria-label="Abrir Tela Inicial de Personagens e Campanha"
             title="Tela Inicial da Campanha (Nome, Foto de Capa & Fichas)"
-            className="w-7 h-7 rounded-full bg-violet-500/20 border border-violet-400/50 flex items-center justify-center text-violet-200 hover:bg-violet-500 hover:text-white transition-colors cursor-pointer mr-1 overflow-hidden"
+            className="w-8 h-8 rounded-xl bg-[#100F0D]/90 border border-[#C4A657]/55 flex items-center justify-center hover:bg-[#2C281F] hover:border-[#E3CB80] transition-colors cursor-pointer p-1 shrink-0"
           >
-            <img
-              src="/assets/aistudio/rollportal-logo-96.png"
-              srcSet="/assets/aistudio/rollportal-logo-96.png 1x, /assets/aistudio/rollportal-logo-192.png 2x"
-              alt="RollPortal"
-              className="w-full h-full object-contain"
-            />
+            <RollPortalBrandMark variant="symbol" className="w-6 h-6" />
           </button>
 
           <div
@@ -2101,122 +2501,15 @@ export default function App() {
                 ? 'Você é o Mestre (Criador da Sala)'
                 : 'Você entrou na sala como Jogador'
             }
-            className={`px-2 py-1 rounded-xl text-[11px] font-bold uppercase flex items-center gap-1 select-none ${
+            className={`px-2.5 py-1 rounded-xl text-[11px] font-bold uppercase flex items-center gap-1 select-none whitespace-nowrap ${
               userRole === 'mestre'
-                ? 'bg-violet-600/30 text-violet-200 border border-violet-500/50'
-                : 'bg-emerald-600/30 text-emerald-200 border border-emerald-500/50'
+                ? 'bg-[#C4A657]/18 text-[#E3CB80] border border-[#C4A657]/50'
+                : 'bg-[#547C55]/25 text-[#E8E1D2] border border-[#547C55]/60'
             }`}
           >
             <User className="w-3.5 h-3.5" />
             <span>{userRole === 'mestre' ? 'Mestre' : 'Jogador'}</span>
           </div>
-
-          {userRole === 'mestre' && (
-            <button
-              type="button"
-              onClick={() =>
-                setActiveDockCategory(activeDockCategory === 'scene' ? null : 'scene')
-              }
-              title="Mapas & Cenas (Exclusivo do Mestre)"
-              className={`p-1.5 rounded-xl transition-colors cursor-pointer ${
-                activeDockCategory === 'scene'
-                  ? 'bg-violet-600 text-white'
-                  : 'text-zinc-300 hover:bg-zinc-700/60 hover:text-white'
-              }`}
-            >
-              <MapPin className="w-4 h-4" />
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => {
-              setSidebarOpen(true);
-              setSidebarTab('iniciativa');
-            }}
-            aria-label="Acessar Ordem de Iniciativa"
-            title="Ordem de Iniciativa da Mesa"
-            className={`p-1.5 rounded-xl transition-colors cursor-pointer ${
-              sidebarOpen && sidebarTab === 'iniciativa'
-                ? 'bg-violet-600 text-white'
-                : 'text-zinc-300 hover:bg-zinc-700/60 hover:text-white'
-            }`}
-          >
-            <Trophy className="w-4 h-4" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setSidebarOpen(true);
-              setSidebarTab('chat');
-            }}
-            title="Chat de Dados Rollem & Dano Automático"
-            className={`p-1.5 rounded-xl transition-colors cursor-pointer ${
-              sidebarOpen && sidebarTab === 'chat'
-                ? 'bg-violet-600 text-white'
-                : 'text-zinc-300 hover:bg-zinc-700/60 hover:text-white'
-            }`}
-          >
-            <Dices className="w-4 h-4" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleOpenSheetGuarded(activePlayingSheetId)}
-            aria-label="Abrir Ficha D&D 5e"
-            title="Abrir Ficha D&D 5e Completa"
-            className="p-1.5 rounded-xl text-zinc-300 hover:bg-zinc-700/60 hover:text-white transition-colors cursor-pointer"
-          >
-            <Shield className="w-4 h-4" />
-          </button>
-
-          <button
-            type="button"
-            data-testid="hud-open-notas-btn"
-            onClick={() => {
-              setSidebarOpen(true);
-              setSidebarTab('notas');
-            }}
-            aria-label="Abrir Minhas Notas e Pastas Particulares"
-            title="Minhas Notas & Pastas Particulares (Visível somente para você)"
-            className={`p-1.5 rounded-xl transition-colors cursor-pointer ${
-              sidebarOpen && sidebarTab === 'notas'
-                ? 'bg-violet-600 text-white'
-                : 'text-zinc-300 hover:bg-zinc-700/60 hover:text-white'
-            }`}
-          >
-            <BookOpen className="w-4 h-4" />
-          </button>
-
-          {userRole === 'mestre' && (
-            <button
-              type="button"
-              data-testid="hud-open-musica-btn"
-              onClick={() => {
-                setSidebarOpen(true);
-                setSidebarTab('musica');
-              }}
-              aria-label="Abrir Mixer de Música do YouTube"
-              title="Mixer Multi-Música em Segundo Plano (Exclusivo do Mestre)"
-              className={`p-1.5 rounded-xl transition-colors cursor-pointer ${
-                sidebarOpen && sidebarTab === 'musica'
-                  ? 'bg-violet-600 text-white'
-                  : 'text-zinc-300 hover:bg-zinc-700/60 hover:text-white'
-              }`}
-            >
-              <Music className="w-4 h-4" />
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setShowCampaignHub(true)}
-            title="Gerenciador de Fichas e Campanha"
-            className="p-1.5 rounded-xl text-zinc-300 hover:bg-zinc-700/60 hover:text-white transition-colors cursor-pointer"
-          >
-            <Box className="w-4 h-4" />
-          </button>
 
           <button
             type="button"
@@ -2229,20 +2522,21 @@ export default function App() {
             }
             title={
               playersPanelOpen
-                ? 'Ocultar aba de Players e Mestre'
-                : 'Mostrar aba de Players e Mestre'
+                ? 'Ocultar aba de Players'
+                : 'Mostrar aba de Players'
             }
-            className={`p-1.5 rounded-xl transition-colors cursor-pointer ${
+            className={`px-2.5 py-1 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
               playersPanelOpen
-                ? 'bg-zinc-700/70 text-white'
-                : 'text-zinc-400 hover:bg-zinc-700/60 hover:text-white'
+                ? 'bg-[#2C281F] text-[#E3CB80] border border-[#C4A657]/45'
+                : 'bg-[#100F0D] text-[#E8E1D2] border border-[#373126] hover:bg-[#2C281F] hover:text-[#E3CB80]'
             }`}
           >
             {playersPanelOpen ? (
-              <EyeOff className="w-4 h-4" />
+              <EyeOff className="w-3.5 h-3.5" />
             ) : (
-              <Eye className="w-4 h-4" />
+              <Eye className="w-3.5 h-3.5 text-[#C4A657]" />
             )}
+            <span>{playersPanelOpen ? 'Ocultar Players' : 'Mostrar Players'}</span>
           </button>
 
           <button
@@ -2251,47 +2545,34 @@ export default function App() {
             onClick={() => setTopBarCollapsed(true)}
             aria-label="Diminuir barra superior"
             title="Diminuir / Minimizar barra superior"
-            className="p-1.5 rounded-xl text-zinc-400 hover:bg-zinc-700/60 hover:text-white transition-colors cursor-pointer border-l border-zinc-700/70 pl-2 ml-0.5"
+            className="p-1.5 rounded-xl text-[#989080] hover:bg-[#2C281F] hover:text-[#E8E1D2] transition-colors cursor-pointer border-l border-[#373126] pl-2"
           >
             <ChevronUp className="w-4 h-4" />
           </button>
         </div>
         )}
 
-        {/* Collapsed Pill when Players & Mestre Card is hidden */}
-        {!playersPanelOpen && !topBarCollapsed && (
-          <button
-            type="button"
-            data-testid="show-players-panel-btn"
-            onClick={() => setPlayersPanelOpen(true)}
-            className="w-fit bg-[#232530]/95 hover:bg-[#2c2f3e] border border-zinc-700/80 rounded-xl px-3 py-1.5 shadow-xl pointer-events-auto flex items-center gap-2 text-xs font-semibold text-zinc-200 hover:text-white transition-colors cursor-pointer"
-            title="Mostrar aba de Players e Mestre"
-          >
-            <Eye className="w-3.5 h-3.5 text-violet-400" />
-            <span>Mostrar Players ({userRole === 'mestre' ? 'Mestre' : 'Jogador'})</span>
-          </button>
-        )}
-
-        {/* Owlbear "Players" Card + Room Code + Fixed Role Badge + Character Access */}
+        {/* RollPortal "Players" Card + Room Code + Online Players (Zero Emails!) + Available Sheets */}
         {playersPanelOpen && (
           <div
             data-testid="tabletop-players-panel"
-            className="w-64 bg-[#232530]/95 border border-zinc-700/80 rounded-2xl p-3.5 shadow-2xl pointer-events-auto block"
+            className="w-[276px] bg-[#211E18]/95 border border-[#373126] rounded-2xl p-3.5 shadow-2xl pointer-events-auto block"
           >
-            <div className="flex items-center justify-between pb-2 mb-2 border-b border-zinc-700/80">
-              <div className="flex items-center gap-1.5">
-                <span className="text-sm font-bold text-white">Players</span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 font-mono">
-                  {userRole === 'mestre' ? 'Modo Mestre' : 'Modo Jogador'}
+            <div className="flex items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-[#373126]">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Users className="w-3.5 h-3.5 text-[#C4A657] shrink-0" />
+                <span className="text-sm font-bold text-[#E8E1D2] shrink-0">Players</span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-[#547C55]/20 border border-[#547C55]/50 text-[#E8E1D2] font-mono whitespace-nowrap">
+                  {onlinePlayersInRoom.length} online
                 </span>
               </div>
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => setShowCampaignHub(true)}
                   aria-label="Criar ou adicionar personagem à campanha"
                   title="Abrir Tela Inicial da Campanha"
-                  className="p-1 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-700/60 transition-colors cursor-pointer"
+                  className="p-1 rounded-lg text-[#989080] hover:text-[#E3CB80] hover:bg-[#2C281F] transition-colors cursor-pointer"
                 >
                   <UserPlus className="w-4 h-4" />
                 </button>
@@ -2301,7 +2582,7 @@ export default function App() {
                   onClick={() => setPlayersPanelOpen(false)}
                   aria-label="Ocultar aba de Players e Mestre"
                   title="Ocultar aba de Players e Mestre"
-                  className="px-1.5 py-1 rounded-lg bg-zinc-800/80 hover:bg-zinc-700 text-zinc-300 hover:text-white text-[10px] font-semibold flex items-center gap-0.5 transition-colors cursor-pointer"
+                  className="px-1.5 py-1 rounded-lg bg-[#2C281F] hover:bg-[#373126] text-[#989080] hover:text-[#E8E1D2] text-[10px] font-semibold flex items-center gap-0.5 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <ChevronUp className="w-3.5 h-3.5" />
                   <span>Ocultar</span>
@@ -2312,15 +2593,15 @@ export default function App() {
             {/* Prominent Unique Room Code + Copy Button */}
             <div
               data-testid="tabletop-room-code-badge"
-              className="mb-2 px-2.5 py-1.5 rounded-xl bg-[#181922] border border-violet-500/40 flex items-center justify-between gap-2"
+              className="mb-2.5 px-2.5 py-2 rounded-xl bg-[#100F0D] border border-[#C4A657]/40 flex items-center justify-between gap-2"
             >
-              <div className="flex items-center gap-1.5 min-w-0">
-                <KeyRound className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+              <div className="flex items-center gap-2 min-w-0">
+                <KeyRound className="w-3.5 h-3.5 text-[#C4A657] shrink-0" />
                 <div className="min-w-0">
-                  <span className="block text-[9px] uppercase tracking-wider text-zinc-400 font-semibold leading-none">
+                  <span className="block text-[9px] uppercase tracking-wider text-[#989080] font-semibold leading-none mb-0.5">
                     Código da Sala
                   </span>
-                  <span className="text-xs font-mono font-extrabold text-violet-300 tracking-wider">
+                  <span className="text-xs font-mono font-extrabold text-[#E3CB80] tracking-wider">
                     {campaign.codigoSala}
                   </span>
                 </div>
@@ -2333,12 +2614,12 @@ export default function App() {
                   setCopiedTabletopCode(true);
                   window.setTimeout(() => setCopiedTabletopCode(false), 1800);
                 }}
-                className="px-2 py-1 rounded-lg bg-violet-600/25 hover:bg-violet-600 text-violet-200 hover:text-white border border-violet-500/40 text-[10px] font-semibold flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                className="px-2 py-1 rounded-lg bg-[#2C281F] hover:bg-[#C4A657] text-[#E3CB80] hover:text-[#100F0D] border border-[#C4A657]/45 text-[10px] font-semibold flex items-center gap-1 transition-colors cursor-pointer shrink-0"
                 title="Copiar código único desta sala para convidar jogadores"
               >
                 {copiedTabletopCode ? (
                   <>
-                    <Check className="w-3 h-3 text-emerald-300" />
+                    <Check className="w-3 h-3 text-[#547C55]" />
                     <span>Copiado!</span>
                   </>
                 ) : (
@@ -2350,49 +2631,92 @@ export default function App() {
               </button>
             </div>
 
-            <div className="flex items-center justify-between py-1 gap-2">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                <span className="w-3 h-3 rounded-full bg-[#4ade80] shrink-0" />
-                <input
-                  type="text"
-                  aria-label="Meu Nome de Jogador"
-                  data-testid="player-identity-input"
-                  value={userName}
-                  onChange={(e) => setUserName(e.target.value)}
-                  title="Seu nome de usuário (suas Notas e Pastas são particulares para este usuário)"
-                  className="w-full bg-transparent hover:bg-[#181922] focus:bg-[#181922] border border-transparent focus:border-violet-500/60 rounded px-1.5 py-0.5 text-xs font-medium text-zinc-100 focus:outline-none truncate"
-                />
+            {/* Jogadores Online (Zero Emails Ever Shown!) */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[#989080]">
+                <span>Jogadores Online</span>
+                <span className="font-mono text-[#547C55]">{onlinePlayersInRoom.length}</span>
               </div>
 
-              <span
-                data-testid="players-card-role-badge"
-                className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase shrink-0 select-none ${
-                  userRole === 'mestre'
-                    ? 'bg-violet-600/30 text-violet-300 border border-violet-500/40'
-                    : 'bg-emerald-600/30 text-emerald-300 border border-emerald-500/40'
-                }`}
-                title={
-                  userRole === 'mestre'
-                    ? 'Mestre (Criador da Sala)'
-                    : 'Jogador conectado à sala'
-                }
+              <div
+                data-testid="online-players-list"
+                className="space-y-1 max-h-32 overflow-y-auto pr-0.5"
               >
-                {userRole === 'mestre' ? '👑 Mestre' : '🛡️ Jogador'}
-              </span>
+                {onlinePlayersInRoom.map((player) => {
+                  const isSelf = player.sessionId === sessionId;
+                  const activeChar = player.fichaAtivaId
+                    ? campaign.fichas.find((f) => f.id === player.fichaAtivaId)
+                    : null;
+                  return (
+                    <div
+                      key={player.sessionId}
+                      data-testid={`online-player-row-${isSelf ? 'self' : player.sessionId}`}
+                      className="flex items-center justify-between py-1 px-2 rounded-lg bg-[#100F0D] border border-[#373126]/80 gap-2"
+                    >
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <span
+                          className="w-2 h-2 rounded-full bg-[#547C55] shrink-0"
+                          title="Online agora"
+                        />
+                        {isSelf ? (
+                          <input
+                            type="text"
+                            aria-label="Meu Nome de Jogador"
+                            data-testid="player-identity-input"
+                            value={userName}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              setUserName(raw.includes('@') ? sanitizePlayerDisplayName(raw, '') : raw);
+                            }}
+                            onBlur={() =>
+                              setUserName((prev) => sanitizePlayerDisplayName(prev, 'Aventureiro'))
+                            }
+                            title="Seu nome visível na mesa (e-mails nunca são exibidos)"
+                            className="w-full bg-transparent hover:bg-[#211E18] focus:bg-[#211E18] border border-transparent focus:border-[#C4A657]/60 rounded px-1 py-0.5 text-xs font-medium text-[#E8E1D2] focus:outline-none truncate"
+                          />
+                        ) : (
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-medium text-[#E8E1D2] truncate">
+                              {player.nome}
+                            </div>
+                            {activeChar && (
+                              <div className="text-[10px] text-[#989080] truncate">
+                                {activeChar.nomePersonagem}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <span
+                        data-testid={isSelf ? 'players-card-role-badge' : undefined}
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase shrink-0 select-none whitespace-nowrap ${
+                          player.papel === 'mestre'
+                            ? 'bg-[#C4A657]/20 text-[#E3CB80] border border-[#C4A657]/45'
+                            : 'bg-[#547C55]/25 text-[#E8E1D2] border border-[#547C55]/60'
+                        }`}
+                      >
+                        {player.papel === 'mestre' ? 'Mestre' : 'Jogador'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
-            {/* Compact Firebase Google Auth status inside Players Panel */}
-            <div className="mt-1.5 pt-1.5 border-t border-zinc-800/80 flex items-center justify-between gap-2">
+            {/* Compact Firebase Google Auth status (ZERO email shown!) */}
+            <div className="mt-2 pt-2 border-t border-[#373126] flex items-center justify-between gap-2">
               {firebaseUser ? (
                 <>
-                  <span className="text-[10px] text-emerald-300 truncate">
-                    ☁️ {firebaseUser.email || firebaseUser.displayName}
+                  <span className="text-[10px] text-[#547C55] font-medium truncate flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#547C55] shrink-0" />
+                    <span>Conta sincronizada</span>
                   </span>
                   <button
                     type="button"
                     data-testid="tabletop-google-logout-btn"
                     onClick={handleGoogleLogout}
-                    className="px-2 py-0.5 rounded bg-zinc-800 hover:bg-rose-900/50 text-[10px] font-semibold text-rose-300 flex items-center gap-1 cursor-pointer shrink-0"
+                    className="px-2 py-0.5 rounded bg-[#2C281F] hover:bg-[#843F3A] border border-[#373126] text-[10px] font-semibold text-[#E8E1D2] flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
                     title="Sair da conta Google"
                   >
                     <LogOut className="w-3 h-3" />
@@ -2404,97 +2728,121 @@ export default function App() {
                   type="button"
                   data-testid="tabletop-google-login-btn"
                   onClick={handleGoogleLogin}
-                  className="w-full py-1 px-2 rounded-lg bg-zinc-800 hover:bg-violet-600/30 border border-zinc-700 hover:border-violet-500/50 text-[10px] font-semibold text-zinc-200 flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                  title="Conectar com Google (Firebase Firestore)"
+                  className="w-full py-1.5 px-2.5 rounded-lg bg-[#2C281F] hover:bg-[#373126] border border-[#373126] hover:border-[#C4A657]/55 text-[11px] font-semibold text-[#E8E1D2] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  title="Conectar com Google para sincronizar a sala em tempo real"
                 >
-                  <LogIn className="w-3 h-3 text-violet-400" />
+                  <LogIn className="w-3 h-3 text-[#C4A657]" />
                   <span>Conectar com Google</span>
                 </button>
               )}
             </div>
 
-            <div className="mt-2.5 pt-2.5 border-t border-zinc-800 space-y-1.5">
-              {userRole === 'mestre' ? (
-                <>
-                  <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                    <span>Personagens na Campanha</span>
-                    <span>{campaign.nomesCampanha.length}</span>
+            {/* Fichas Disponíveis na Campanha */}
+            <div className="mt-2.5 pt-2.5 border-t border-[#373126] space-y-1.5">
+              <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[#989080]">
+                <span>Fichas Disponíveis</span>
+                <span className="font-mono text-[#547C55]">
+                  {sheetAvailabilityList.filter((s) => s.disponivel).length}/
+                  {sheetAvailabilityList.length}
+                </span>
+              </div>
+
+              {sheetClaimError && (
+                <div className="text-[10px] text-[#E8E1D2] bg-[#843F3A]/25 border border-[#843F3A]/60 rounded-lg px-2 py-1">
+                  {sheetClaimError}
+                </div>
+              )}
+
+              <div
+                data-testid="available-sheets-list"
+                className="space-y-1 max-h-36 overflow-y-auto pr-0.5"
+              >
+                {sheetAvailabilityList.length === 0 ? (
+                  <div className="text-[11px] text-[#989080] text-center py-2">
+                    Nenhuma ficha criada ainda.
                   </div>
-                  <div className="space-y-1 max-h-28 overflow-y-auto pr-1">
-                    {campaign.nomesCampanha.map((nome) => {
-                      const ficha = campaign.fichas.find(
-                        (f) => f.nomePersonagem.toLowerCase() === nome.toLowerCase()
-                      );
-                      return (
-                        <div
-                          key={nome}
-                          onClick={() => {
-                            if (ficha) handleOpenSheetGuarded(ficha.id);
-                          }}
-                          className="flex items-center justify-between px-2 py-1 rounded-lg bg-[#181922] hover:bg-zinc-800 text-xs cursor-pointer transition-colors"
-                        >
-                          <span className="truncate font-medium text-zinc-200">{nome}</span>
-                          {ficha && (
-                            <span className="text-[10px] font-mono text-violet-400 shrink-0 ml-1">
-                              Ficha 5e
-                            </span>
+                ) : (
+                  sheetAvailabilityList.map((item) => {
+                    const canClick =
+                      userRole === 'mestre' || item.ehMinhaFicha || item.disponivel;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        data-testid={`players-sheet-row-${item.id}`}
+                        disabled={!canClick}
+                        onClick={() => {
+                          if (userRole === 'mestre') {
+                            handleOpenSheetGuarded(item.id);
+                          } else if (item.ehMinhaFicha) {
+                            handleOpenSheetGuarded(item.id);
+                          } else if (item.disponivel) {
+                            handleSelectAndClaimSheet(item.id);
+                          }
+                        }}
+                        className={`w-full text-left flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs transition-colors ${
+                          item.ehMinhaFicha
+                            ? 'bg-[#547C55]/18 border-[#547C55]/60 hover:bg-[#547C55]/28 cursor-pointer'
+                            : item.disponivel
+                              ? 'bg-[#100F0D] border-[#373126]/80 hover:bg-[#2C281F] hover:border-[#C4A657]/50 cursor-pointer'
+                              : userRole === 'mestre'
+                                ? 'bg-[#100F0D] border-[#373126]/70 hover:bg-[#2C281F] cursor-pointer'
+                                : 'bg-[#100F0D]/60 border-[#373126]/50 opacity-70 cursor-not-allowed'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-medium text-[#E8E1D2]">
+                            {item.nomePersonagem}
+                          </div>
+                          {item.classeNivel && (
+                            <div className="truncate text-[10px] text-[#989080]">
+                              {item.classeNivel}
+                            </div>
                           )}
                         </div>
-                      );
-                    })}
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                    <span>Sua Ficha Selecionada</span>
-                    <span>1/1</span>
-                  </div>
-                  <div className="space-y-1">
-                    {getVisibleSheetsForTabletopPlayer(
-                      campaign.fichas,
-                      userRole,
-                      activePlayingSheetId,
-                      sessionId
-                    ).map((ficha) => (
-                      <div
-                        key={ficha.id}
-                        data-testid={`player-own-sheet-row-${ficha.id}`}
-                        onClick={() => handleOpenSheetGuarded(ficha.id)}
-                        className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#181922] hover:bg-zinc-800 border border-emerald-500/30 text-xs cursor-pointer transition-colors"
-                      >
-                        <span className="truncate font-semibold text-zinc-100">
-                          {ficha.nomePersonagem}
-                        </span>
-                        <span className="text-[10px] font-mono text-emerald-400 shrink-0 ml-1">
-                          Abrir Ficha 5e
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
+                        {item.ehMinhaFicha ? (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#547C55]/30 text-[#E8E1D2] border border-[#547C55]/60 shrink-0">
+                            Sua Ficha
+                          </span>
+                        ) : item.disponivel ? (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#547C55]/20 text-[#547C55] border border-[#547C55]/45 shrink-0">
+                            Disponível
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-[#2C281F] text-[#E3CB80] border border-[#373126] shrink-0 max-w-[96px] truncate">
+                            {item.ocupadoPorNome}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
             </div>
           </div>
         )}
       </div>
 
-      {/* RIGHT VERTICAL OWLBEAR TOOL PALETTE */}
-      <div className="fixed top-3 right-3 z-30 flex flex-col items-end gap-2 pointer-events-none">
-        <button
-          type="button"
-          onClick={() => setSidebarOpen((p) => !p)}
-          aria-label="Alternar painel lateral RollPortal"
-          title="Alternar Painel Lateral (Dados, Iniciativa, Fichas e Notas)"
-          className="w-9 h-9 rounded-full bg-[#232530]/95 border border-zinc-700/80 flex items-center justify-center text-zinc-200 hover:text-white shadow-xl pointer-events-auto cursor-pointer"
-        >
-          <ChevronDown className={`w-4 h-4 transition-transform ${sidebarOpen ? 'rotate-180' : ''}`} />
-        </button>
+      {/* RIGHT VERTICAL TACTICAL TOOL PALETTE (Aligned cleanly alongside the Right Sidebar) */}
+      <div
+        className={`fixed top-3 z-30 flex flex-col items-center gap-2 pointer-events-none transition-all ${
+          sidebarOpen ? 'right-[416px]' : 'right-3'
+        }`}
+      >
+        {!sidebarOpen && (
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(true)}
+            aria-label="Alternar painel lateral RollPortal"
+            title="Abrir Painel Lateral (Dados, Iniciativa, Fichas e Notas)"
+            className="w-10 h-10 rounded-2xl bg-[#211E18]/95 hover:bg-[#2C281F] border border-[#C4A657]/55 flex items-center justify-center text-[#E3CB80] hover:text-[#E8E1D2] shadow-xl pointer-events-auto cursor-pointer transition-colors"
+          >
+            <ChevronDown className="w-4 h-4 -rotate-90" />
+          </button>
+        )}
 
         <div
-          className={`flex flex-col items-center gap-1 bg-[#232530]/95 border border-zinc-700/80 rounded-2xl p-1.5 shadow-2xl pointer-events-auto transition-all ${
-            sidebarOpen ? 'mr-[392px]' : ''
-          }`}
+          className="flex flex-col items-center gap-1 bg-[#211E18]/95 border border-[#373126] rounded-2xl p-1.5 shadow-2xl pointer-events-auto"
           role="toolbar"
           aria-label="Ferramentas do Mapa Tático"
         >
@@ -2505,8 +2853,8 @@ export default function App() {
             title="Mão — Mover Mapa e Arrastar Tokens"
             className={`p-2 rounded-xl transition-colors cursor-pointer ${
               activeMapTool === 'hand'
-                ? 'bg-violet-600/30 text-violet-300 border border-violet-500/50'
-                : 'text-zinc-300 hover:bg-zinc-700/60 hover:text-white'
+                ? 'bg-[#C4A657]/20 text-[#E3CB80] border border-[#C4A657]/60'
+                : 'text-[#989080] hover:bg-[#2C281F] hover:text-[#E8E1D2]'
             }`}
           >
             <Hand className="w-4 h-4" />
@@ -2515,20 +2863,18 @@ export default function App() {
           {userRole === 'mestre' && (
             <button
               type="button"
-              onClick={() => {
-                commitCampaignState((prev) => ({
-                  ...prev,
-                  cenas: prev.cenas.map((c) =>
-                    c.id === activeScene.id ? { ...c, nevoaAtiva: !c.nevoaAtiva } : c
-                  ),
-                }));
-              }}
-              aria-label="Alternar Névoa de Guerra Dinâmica"
-              title={`Névoa de Guerra Dinâmica (${activeScene.nevoaAtiva ? 'Ativa' : 'Desativada'})`}
+              data-testid="tool-fog-area-btn"
+              onClick={() =>
+                setActiveMapTool(activeMapTool === 'fog' ? 'hand' : 'fog')
+              }
+              aria-label="Ferramenta Névoa de Guerra por Área"
+              title="Névoa de Guerra — Coloque névoa em áreas específicas (estilo Owlbear) ou alterne o mapa inteiro"
               className={`p-2 rounded-xl transition-colors cursor-pointer ${
-                activeScene.nevoaAtiva
-                  ? 'bg-violet-600 text-white'
-                  : 'text-zinc-300 hover:bg-zinc-700/60 hover:text-white'
+                activeMapTool === 'fog'
+                  ? 'bg-[#C4A657] text-[#100F0D] shadow-lg ring-1 ring-[#E3CB80]'
+                  : activeScene.nevoaAtiva || (activeScene.nevoaAreasManuais?.length || 0) > 0
+                    ? 'bg-[#C4A657]/20 text-[#E3CB80] border border-[#C4A657]/55'
+                    : 'text-[#989080] hover:bg-[#2C281F] hover:text-[#E8E1D2]'
               }`}
             >
               <CloudFog className="w-4 h-4" />
@@ -2542,8 +2888,8 @@ export default function App() {
             title="Desenhar no Mapa"
             className={`p-2 rounded-xl transition-colors cursor-pointer ${
               activeMapTool === 'draw'
-                ? 'bg-violet-600 text-white'
-                : 'text-zinc-300 hover:bg-zinc-700/60 hover:text-white'
+                ? 'bg-[#C4A657] text-[#100F0D]'
+                : 'text-[#989080] hover:bg-[#2C281F] hover:text-[#E8E1D2]'
             }`}
           >
             <Pencil className="w-4 h-4" />
@@ -2556,8 +2902,8 @@ export default function App() {
             title="Medir Distância e Alcance (5ft / 1,5m)"
             className={`p-2 rounded-xl transition-colors cursor-pointer ${
               activeMapTool === 'measure'
-                ? 'bg-violet-600 text-white'
-                : 'text-zinc-300 hover:bg-zinc-700/60 hover:text-white'
+                ? 'bg-[#C4A657] text-[#100F0D]'
+                : 'text-[#989080] hover:bg-[#2C281F] hover:text-[#E8E1D2]'
             }`}
           >
             <Ruler className="w-4 h-4" />
@@ -2571,10 +2917,10 @@ export default function App() {
             }
             aria-label="Adicionar Luz no Mapa"
             title="Adicionar [Luz] no Mapa — Clique aqui e depois clique no mapa para colocar um ponto de iluminação invisível"
-            className={`px-2 py-1.5 rounded-xl transition-colors cursor-pointer flex flex-col items-center gap-0.5 ${
+            className={`w-full px-1.5 py-1.5 rounded-xl transition-colors cursor-pointer flex flex-col items-center gap-0.5 ${
               activeMapTool === 'light'
-                ? 'bg-amber-500 text-zinc-950 font-bold shadow-lg ring-2 ring-amber-300'
-                : 'text-amber-400 hover:bg-zinc-700/60'
+                ? 'bg-[#C4A657] text-[#100F0D] font-bold shadow-lg ring-1 ring-[#E3CB80]'
+                : 'text-[#E3CB80] hover:bg-[#2C281F]'
             }`}
           >
             <Flame className="w-4 h-4" />
@@ -2604,10 +2950,10 @@ export default function App() {
                 title={`Colisão de Paredes & Sombra de Luz (${
                   activeScene.colisaoParedesAtiva ? 'Ativada' : 'Desativada'
                 }) — Clique para alternar a qualquer momento`}
-                className={`px-2 py-1.5 rounded-xl transition-colors cursor-pointer flex flex-col items-center gap-0.5 ${
+                className={`w-full px-1.5 py-1.5 rounded-xl transition-colors cursor-pointer flex flex-col items-center gap-0.5 ${
                   activeScene.colisaoParedesAtiva
-                    ? 'bg-amber-500/25 text-amber-300 border border-amber-500/60 font-bold'
-                    : 'text-zinc-400 hover:bg-zinc-700/60 hover:text-white'
+                    ? 'bg-[#C4A657]/20 text-[#E3CB80] border border-[#C4A657]/55 font-bold'
+                    : 'text-[#989080] hover:bg-[#2C281F] hover:text-[#E8E1D2]'
                 }`}
               >
                 <BrickWall className="w-4 h-4" />
@@ -2624,10 +2970,10 @@ export default function App() {
                 }
                 aria-label="Desenhar Parede no Mapa"
                 title="Desenhar Parede (Bloqueia passagem de tokens e luz) — Arraste no mapa para criar parede"
-                className={`px-2 py-1.5 rounded-xl transition-colors cursor-pointer flex flex-col items-center gap-0.5 ${
+                className={`w-full px-1.5 py-1.5 rounded-xl transition-colors cursor-pointer flex flex-col items-center gap-0.5 ${
                   activeMapTool === 'wall'
-                    ? 'bg-sky-500 text-zinc-950 font-bold shadow-lg ring-2 ring-sky-300'
-                    : 'text-sky-400 hover:bg-zinc-700/60'
+                    ? 'bg-[#C4A657] text-[#100F0D] font-bold shadow-lg ring-1 ring-[#E3CB80]'
+                    : 'text-[#E8E1D2] hover:bg-[#2C281F] hover:text-[#E3CB80]'
                 }`}
               >
                 <BrickWall className="w-4 h-4" />
@@ -2642,10 +2988,10 @@ export default function App() {
                 }
                 aria-label="Adicionar Porta no Mapa"
                 title="Adicionar Porta (Abrir/Fechar no mapa: aberta passa luz e token, fechada bloqueia tudo) — Arraste no mapa para criar porta"
-                className={`px-2 py-1.5 rounded-xl transition-colors cursor-pointer flex flex-col items-center gap-0.5 ${
+                className={`w-full px-1.5 py-1.5 rounded-xl transition-colors cursor-pointer flex flex-col items-center gap-0.5 ${
                   activeMapTool === 'door'
-                    ? 'bg-emerald-500 text-zinc-950 font-bold shadow-lg ring-2 ring-emerald-300'
-                    : 'text-emerald-400 hover:bg-zinc-700/60'
+                    ? 'bg-[#547C55] text-[#E8E1D2] font-bold shadow-lg ring-1 ring-[#547C55]'
+                    : 'text-[#547C55] hover:bg-[#2C281F] hover:text-[#E8E1D2]'
                 }`}
               >
                 <DoorOpen className="w-4 h-4" />
@@ -2656,19 +3002,22 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => setActiveMapTool('text')}
+            data-testid="tool-text-map-btn"
+            onClick={() =>
+              setActiveMapTool(activeMapTool === 'text' ? 'hand' : 'text')
+            }
             aria-label="Ferramenta Texto no Mapa"
-            title="Inserir Rótulo de Texto no Mapa"
+            title="Inserir e Editar Texto Personalizado no Mapa"
             className={`p-2 rounded-xl transition-colors cursor-pointer ${
               activeMapTool === 'text'
-                ? 'bg-violet-600 text-white'
-                : 'text-zinc-300 hover:bg-zinc-700/60 hover:text-white'
+                ? 'bg-[#C4A657] text-[#100F0D]'
+                : 'text-[#989080] hover:bg-[#2C281F] hover:text-[#E8E1D2]'
             }`}
           >
             <Type className="w-4 h-4" />
           </button>
 
-          <div className="w-6 h-px bg-zinc-700 my-0.5" />
+          <div className="w-6 h-px bg-[#373126] my-0.5" />
 
           <button
             type="button"
@@ -2687,7 +3036,7 @@ export default function App() {
             }}
             aria-label="Desfazer desenho"
             title="Desfazer"
-            className="p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-700/60 transition-colors cursor-pointer"
+            className="p-2 rounded-xl text-[#989080] hover:text-[#E8E1D2] hover:bg-[#2C281F] transition-colors cursor-pointer"
           >
             <Undo2 className="w-4 h-4" />
           </button>
@@ -2709,67 +3058,41 @@ export default function App() {
             }}
             aria-label="Refazer desenho"
             title="Refazer"
-            className="p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-700/60 transition-colors cursor-pointer"
+            className="p-2 rounded-xl text-[#989080] hover:text-[#E8E1D2] hover:bg-[#2C281F] transition-colors cursor-pointer"
           >
             <Redo2 className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* BOTTOM-LEFT OPTIONS BUTTON & BOTTOM-RIGHT FPS + "5ft" SCALE HUD */}
+      {/* BOTTOM-LEFT OPTIONS BUTTON & BOTTOM-RIGHT "5ft" SCALE HUD (FPS is controlled in Configurações -> Desempenho) */}
       <button
         type="button"
         onClick={() => setShowCampaignHub(true)}
         aria-label="Abrir Gerenciador Geral da Campanha"
         title="Abrir Tela Inicial & Gerenciador de Campanha"
-        className="fixed bottom-4 left-4 z-30 w-10 h-10 rounded-full bg-[#232530] border border-zinc-700/80 flex items-center justify-center text-zinc-300 hover:text-white shadow-xl cursor-pointer"
+        className="fixed bottom-3 left-3 z-30 w-10 h-10 rounded-full bg-[#211E18]/95 hover:bg-[#2C281F] border border-[#373126] hover:border-[#C4A657]/60 flex items-center justify-center text-[#989080] hover:text-[#E3CB80] shadow-xl cursor-pointer transition-colors"
       >
         <MoreVertical className="w-4 h-4" />
       </button>
 
-      <div className="fixed bottom-4 right-4 z-30 flex items-center gap-2">
-        <div className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#232530]/95 border border-violet-500/40 shadow-xl">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-violet-300 pl-1">
-            ⚡ FPS:
-          </span>
-          <select
-            aria-label="Selecionar Limite de FPS da Mesa"
-            data-testid="tabletop-fps-mode-select"
-            value={fpsMode}
-            onChange={(e) => handleChangeFpsMode(e.target.value as FpsMode)}
-            className="bg-transparent text-xs font-mono font-bold text-amber-300 focus:outline-none cursor-pointer pr-1"
-            title="Modo de Taxa de Quadros (FPS) para movimentação ultra-leve de tokens"
-          >
-            <option value="unlimited" className="bg-[#181922] text-amber-300">
-              Ilimitado ⚡
-            </option>
-            <option value="240" className="bg-[#181922] text-zinc-100">
-              240 FPS
-            </option>
-            <option value="120" className="bg-[#181922] text-zinc-100">
-              120 FPS
-            </option>
-            <option value="60" className="bg-[#181922] text-zinc-100">
-              60 FPS
-            </option>
-          </select>
-        </div>
-
+      <div className="fixed bottom-3 right-3 z-30 flex items-center gap-2">
         <button
           type="button"
           onClick={() => setZoom(1)}
           aria-label="Escala da grade 5ft"
           title="Escala Tática: 1 Quadrado = 5ft (1,5m) · Clique para resetar zoom"
-          className="px-3.5 py-2 rounded-full bg-[#232530] border border-zinc-700/80 text-xs font-mono font-semibold text-zinc-200 hover:text-white shadow-xl cursor-pointer tabular-nums"
+          className="px-3.5 py-2 rounded-full bg-[#211E18]/95 hover:bg-[#2C281F] border border-[#373126] hover:border-[#C4A657]/60 text-xs font-mono font-semibold text-[#E8E1D2] hover:text-[#E3CB80] shadow-xl cursor-pointer tabular-nums transition-colors"
         >
           {activeScene.escalaUnidade} · {Math.round(zoom * 100)}%
         </button>
       </div>
 
-      {/* BOTTOM-CENTER OWLBEAR RODEO DOCK — Exclusivo do Mestre */}
+      {/* BOTTOM-CENTER ROLLPORTAL RESOURCE DOCK — Exclusivo do Mestre */}
       {userRole === 'mestre' && (
         <BottomOwlbearDock
           userRole={userRole}
+          sidebarOpen={sidebarOpen}
           activeCategory={activeDockCategory}
           onSelectCategory={setActiveDockCategory}
           searchQuery={dockSearchQuery}
@@ -3145,7 +3468,9 @@ export default function App() {
               nomesCampanha: prev.nomesCampanha.filter((n) => n !== name),
             }));
           }}
-          onEnterTabletop={() => setShowCampaignHub(false)}
+          onEnterTabletop={() => {
+            setShowCampaignHub(false);
+          }}
           onBackToRooms={() => {
             setShowCampaignHub(false);
             setShowRoomsScreen(true);
@@ -3157,23 +3482,51 @@ export default function App() {
         />
       )}
 
-      {/* TELA INICIAL DE SALAS (ESTILO OWLBEAR RODEO) */}
-      {showRoomsScreen && (
-        <OwlbearRoomsScreen
+      {/* TELA DE LOGIN OFICIAL DO ROLLPORTAL (USUÁRIO NÃO AUTENTICADO) */}
+      {mustShowLoginScreen && (
+        <RollPortalLoginScreen
+          authError={authError}
+          onGoogleLogin={handleGoogleLogin}
+          onContinueWithoutAccount={handleContinueWithoutAccount}
+        />
+      )}
+
+      {/* DASHBOARD EXTERNO DO ROLLPORTAL (INÍCIO, SALAS, CONFIGURAÇÕES, FEEDBACK) */}
+      {showRoomsScreen && !mustShowLoginScreen && (
+        <RollPortalDashboard
           rooms={owlbearRooms}
           maxGmRooms={2}
           firebaseUser={firebaseUser}
-          authError={authError}
-          onGoogleLogin={handleGoogleLogin}
+          preferences={userPreferences}
+          onUpdatePreferences={handleUpdateUserPreferences}
           onGoogleLogout={handleGoogleLogout}
           onUpdateRooms={(nextRooms) => {
             setOwlbearRooms(nextRooms);
             saveOwlbearRooms(nextRooms);
           }}
+          onSyncGmRoomMeta={(roomCode, nome, imagemMesaUrl) => {
+            if (roomCode === campaign.codigoSala) {
+              commitCampaignState((prev) => ({
+                ...prev,
+                nomeCampanha: nome,
+                capaCampanhaUrl: imagemMesaUrl || prev.capaCampanhaUrl,
+              }));
+            }
+          }}
           onOpenRoomHub={(room) => {
             const enforcedRole = resolveRoomRoleForEntry(room);
             handleChangeUserRole(enforcedRole);
             setSheetClaimError('');
+
+            // Registra acesso real mais recente para o destaque da página Início
+            const accessTs = Date.now();
+            setOwlbearRooms((prevRooms) => {
+              const stamped = prevRooms.map((r) =>
+                r.id === room.id ? { ...r, ultimoAcessoEm: accessTs } : r
+              );
+              saveOwlbearRooms(stamped);
+              return stamped;
+            });
 
             const targetCode = room.codigo;
             const isSwitchingRoom = targetCode !== campaign.codigoSala;
@@ -3245,6 +3598,20 @@ export default function App() {
               }
             }
 
+            const resolvedEntryCover =
+              room.imagemMesaUrl && room.imagemMesaUrl !== SVG_CAMPAIGN_COVER
+                ? room.imagemMesaUrl
+                : !isSwitchingRoom &&
+                    campaign.capaCampanhaUrl &&
+                    campaign.capaCampanhaUrl !== SVG_CAMPAIGN_COVER
+                  ? campaign.capaCampanhaUrl
+                  : DEFAULT_CAMPAIGN_COVER_URL;
+
+            setRoomEntryLoading({
+              roomCode: targetCode,
+              title: room.nome,
+              coverUrl: resolvedEntryCover,
+            });
             setShowRoomsScreen(false);
             setShowCampaignHub(true);
           }}

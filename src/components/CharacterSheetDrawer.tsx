@@ -245,134 +245,130 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-2 md:p-5 overflow-y-auto"
+      className="fixed inset-0 z-40 bg-[#100F0D]/80 flex items-center justify-center p-2 md:p-5 overflow-y-auto"
       role="dialog"
       aria-label={`Ficha D&D 5e de ${sheet.nomePersonagem}`}
     >
-      <div className="w-full max-w-6xl bg-[#16171f] border border-zinc-700/90 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">
+      <div className="w-full max-w-[1320px] bg-[#211E18] border border-[#373126] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">
         {/* Top D&D 5e Official Header Banner */}
-        <div className="bg-[#1e202b] border-b border-zinc-800 px-5 py-4 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
+        <div className="bg-[#2C281F] border-b border-[#373126] px-5 py-3.5 flex flex-col gap-3">
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex items-center gap-3.5 flex-1 min-w-0">
             <label className="relative group cursor-pointer shrink-0" title="Clique para enviar retrato sem perda de qualidade">
               <img
                 src={sheet.avatarUrl || sheet.aparenciaUrl}
                 alt={sheet.nomePersonagem}
                 className="w-14 h-14 rounded-xl object-cover border-2"
-                style={{ borderColor: sheet.corToken || '#8b5cf6' }}
+                style={{ borderColor: sheet.corToken || '#C4A657' }}
               />
-              <span className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 rounded-xl flex items-center justify-center text-[10px] text-white font-semibold transition-opacity">
+              <span className="absolute inset-0 bg-[#100F0D]/70 opacity-0 group-hover:opacity-100 rounded-xl flex items-center justify-center text-[10px] text-[#E8E1D2] font-semibold transition-opacity">
                 Trocar
               </span>
               <input type="file" accept="image/*" onChange={handleLosslessAppearanceUpload} className="hidden" />
             </label>
 
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="flex-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="text"
                   aria-label="Nome do Personagem"
                   value={sheet.nomePersonagem}
                   onChange={(e) => updateField('nomePersonagem', e.target.value)}
-                  className="text-xl font-bold text-white bg-transparent border-b border-transparent hover:border-zinc-700 focus:border-violet-500 focus:outline-none"
+                  className="text-xl font-bold text-[#E8E1D2] bg-transparent border-b border-transparent hover:border-[#373126] focus:border-[#C4A657] focus:outline-none"
                   style={{ fontFamily: 'Cinzel, serif' }}
                 />
-                <span className="text-xs text-zinc-400 font-mono">· DUNGEONS & DRAGONS 5E</span>
+                <span className="text-xs text-[#989080] font-mono">· DUNGEONS & DRAGONS 5E</span>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-7 gap-2 mt-1.5 text-xs">
                 <div>
-                  <span className="text-[10px] text-zinc-400 block">CLASSE E NÍVEL</span>
+                  <span className="text-[10px] text-[#989080] block">CLASSE E NÍVEL</span>
                   <input
                     type="text"
                     aria-label="Classe e Nível"
                     value={sheet.classeNivel}
                     onChange={(e) => updateField('classeNivel', e.target.value)}
-                    className="bg-[#14151c] border border-zinc-800 rounded px-2 py-0.5 text-zinc-200 w-full"
+                    className="bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded px-2 py-0.5 text-[#E8E1D2] w-full focus:outline-none"
                   />
                 </div>
                 <div>
-                  <span className="text-[10px] text-violet-300 font-semibold block">SUBCLASSE</span>
+                  <span className="text-[10px] text-[#E3CB80] font-semibold block">SUBCLASSE</span>
                   <input
                     type="text"
                     aria-label="Subclasse"
                     placeholder="Ex: Evocação, Campeão..."
                     value={sheet.subclasse || ''}
                     onChange={(e) => updateField('subclasse', e.target.value)}
-                    className="bg-[#14151c] border border-violet-500/40 rounded px-2 py-0.5 text-violet-200 w-full"
+                    className="bg-[#100F0D] border border-[#C4A657]/50 focus:border-[#E3CB80] rounded px-2 py-0.5 text-[#E3CB80] placeholder-[#989080] w-full focus:outline-none"
                   />
                 </div>
                 <div>
-                  <span className="text-[10px] text-zinc-400 block">ANTECEDENTE</span>
+                  <span className="text-[10px] text-[#989080] block">ANTECEDENTE</span>
                   <input
                     type="text"
                     value={sheet.antecedente}
                     onChange={(e) => updateField('antecedente', e.target.value)}
-                    className="bg-[#14151c] border border-zinc-800 rounded px-2 py-0.5 text-zinc-200 w-full"
+                    className="bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded px-2 py-0.5 text-[#E8E1D2] w-full focus:outline-none"
                   />
                 </div>
                 <div>
-                  <span className="text-[10px] text-zinc-400 block">NOME DO JOGADOR</span>
+                  <span className="text-[10px] text-[#989080] block">NOME DO JOGADOR</span>
                   <input
                     type="text"
                     value={sheet.nomeJogador}
                     onChange={(e) => updateField('nomeJogador', e.target.value)}
-                    className="bg-[#14151c] border border-zinc-800 rounded px-2 py-0.5 text-zinc-200 w-full"
+                    className="bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded px-2 py-0.5 text-[#E8E1D2] w-full focus:outline-none"
                   />
                 </div>
                 <div>
-                  <span className="text-[10px] text-zinc-400 block">RAÇA</span>
+                  <span className="text-[10px] text-[#989080] block">RAÇA</span>
                   <input
                     type="text"
                     value={sheet.raca}
                     onChange={(e) => updateField('raca', e.target.value)}
-                    className="bg-[#14151c] border border-zinc-800 rounded px-2 py-0.5 text-zinc-200 w-full"
+                    className="bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded px-2 py-0.5 text-[#E8E1D2] w-full focus:outline-none"
                   />
                 </div>
                 <div>
-                  <span className="text-[10px] text-zinc-400 block">TENDÊNCIA</span>
+                  <span className="text-[10px] text-[#989080] block">TENDÊNCIA</span>
                   <input
                     type="text"
                     value={sheet.tendencia}
                     onChange={(e) => updateField('tendencia', e.target.value)}
-                    className="bg-[#14151c] border border-zinc-800 rounded px-2 py-0.5 text-zinc-200 w-full"
+                    className="bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded px-2 py-0.5 text-[#E8E1D2] w-full focus:outline-none"
                   />
                 </div>
                 <div>
-                  <span className="text-[10px] text-zinc-400 block">EXPERIÊNCIA (XP)</span>
+                  <span className="text-[10px] text-[#989080] block">EXPERIÊNCIA (XP)</span>
                   <input
                     type="number"
                     value={sheet.experiencia}
                     onChange={(e) => updateField('experiencia', Number(e.target.value) || 0)}
-                    className="bg-[#14151c] border border-zinc-800 rounded px-2 py-0.5 text-zinc-200 font-mono tabular-nums w-full"
+                    className="bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded px-2 py-0.5 text-[#E8E1D2] font-mono tabular-nums w-full focus:outline-none"
                   />
                 </div>
               </div>
             </div>
-          </div>
+            </div>
 
-          {/* Page Tabs + Roll Mode Toggle + Close */}
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Global Roll Mode toggle inside sheet */}
             <button
               type="button"
-              onClick={() => setRollPrivateDefault((prev) => !prev)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
-                rollPrivateDefault
-                  ? 'bg-amber-950/60 border-amber-500/60 text-amber-300'
-                  : 'bg-[#14151c] border-zinc-700 text-zinc-300 hover:text-white'
-              }`}
-              title="Alternar modo padrão de rolagem (Público no Chat vs Privado do Mestre)"
+              onClick={onClose}
+              aria-label="Fechar Ficha de Personagem"
+              className="p-2 rounded-xl bg-[#211E18] border border-[#373126] hover:bg-[#843F3A] hover:border-[#843F3A] text-[#989080] hover:text-[#E8E1D2] transition-colors cursor-pointer shrink-0"
             >
-              <EyeOff className="w-3.5 h-3.5" />
-              {rollPrivateDefault ? 'Modo: Rolar no Privado (GM)' : 'Modo: Rolar Público'}
+              <X className="w-5 h-5" />
             </button>
+          </div>
 
-            <div className="flex items-center bg-[#14151c] p-1 rounded-xl border border-zinc-800">
+          {/* Page Tabs + Roll Mode Toggle Row */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[#373126]/80">
+            <div className="flex flex-wrap items-center bg-[#100F0D] p-1 rounded-xl border border-[#373126]">
               <button
                 type="button"
                 onClick={() => setActivePage('page1')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap flex items-center gap-1.5 ${
-                  activePage === 'page1' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-white'
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+                  activePage === 'page1' ? 'bg-[#C4A657] text-[#100F0D]' : 'text-[#989080] hover:text-[#E8E1D2]'
                 }`}
               >
                 <Swords className="w-3.5 h-3.5" />
@@ -381,8 +377,8 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
               <button
                 type="button"
                 onClick={() => setActivePage('page2')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap flex items-center gap-1.5 ${
-                  activePage === 'page2' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-white'
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+                  activePage === 'page2' ? 'bg-[#C4A657] text-[#100F0D]' : 'text-[#989080] hover:text-[#E8E1D2]'
                 }`}
               >
                 <BookOpen className="w-3.5 h-3.5" />
@@ -391,8 +387,8 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
               <button
                 type="button"
                 onClick={() => setActivePage('page3')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap flex items-center gap-1.5 ${
-                  activePage === 'page3' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-white'
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+                  activePage === 'page3' ? 'bg-[#C4A657] text-[#100F0D]' : 'text-[#989080] hover:text-[#E8E1D2]'
                 }`}
               >
                 <ScrollText className="w-3.5 h-3.5" />
@@ -400,13 +396,19 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
               </button>
             </div>
 
+            {/* Global Roll Mode toggle inside sheet */}
             <button
               type="button"
-              onClick={onClose}
-              aria-label="Fechar Ficha de Personagem"
-              className="p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white transition-colors"
+              onClick={() => setRollPrivateDefault((prev) => !prev)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap cursor-pointer ${
+                rollPrivateDefault
+                  ? 'bg-[#C4A657]/20 border-[#C4A657] text-[#E3CB80]'
+                  : 'bg-[#100F0D] border-[#373126] text-[#989080] hover:text-[#E8E1D2]'
+              }`}
+              title="Alternar modo padrão de rolagem (Público no Chat vs Privado do Mestre)"
             >
-              <X className="w-5 h-5" />
+              <EyeOff className="w-3.5 h-3.5" />
+              {rollPrivateDefault ? 'Modo: Rolar no Privado (GM)' : 'Modo: Rolar Público'}
             </button>
           </div>
         </div>
@@ -418,7 +420,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
               {/* Column 1 (4 cols): 6 Ability Scores + Saving Throws + 18 Skills */}
               <div className="lg:col-span-4 grid grid-cols-12 gap-3">
                 {/* Left Vertical Strip: 6 Ability Scores */}
-                <div className="col-span-4 space-y-2.5">
+                <div className="col-span-3 space-y-2.5">
                   {ABILITY_ORDER.map((ability) => {
                     const score = sheet.atributos[ability];
                     const mod = calculateAbilityModifier(score);
@@ -426,9 +428,9 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                     return (
                       <div
                         key={ability}
-                        className="bg-[#1d1f2a] border border-zinc-700/80 rounded-xl p-2.5 text-center flex flex-col items-center shadow-inner"
+                        className="bg-[#2C281F] border border-[#373126] rounded-xl p-2 text-center flex flex-col items-center shadow-inner"
                       >
-                        <span className="text-[10px] font-bold tracking-wider uppercase text-zinc-400">
+                        <span className="text-[9px] font-bold tracking-wide uppercase text-[#989080] leading-tight">
                           {info.nome}
                         </span>
                         <input
@@ -436,7 +438,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                           aria-label={`Valor de ${info.nome}`}
                           value={score}
                           onChange={(e) => handleAbilityChange(ability, Number(e.target.value))}
-                          className="w-14 text-center text-xl font-bold font-mono tabular-nums text-white bg-transparent border-b border-zinc-700 focus:border-violet-500 focus:outline-none my-1"
+                          className="w-12 text-center text-lg font-bold font-mono tabular-nums text-[#E8E1D2] bg-transparent border-b border-[#373126] focus:border-[#C4A657] focus:outline-none my-1"
                         />
                         <div className="flex items-center gap-1 mt-1">
                           <button
@@ -450,7 +452,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                                 privadoMestre: rollPrivateDefault,
                               })
                             }
-                            className="px-2.5 py-0.5 rounded-full bg-violet-600/30 hover:bg-violet-600 text-violet-200 hover:text-white border border-violet-500/40 text-xs font-mono font-bold tabular-nums transition-colors cursor-pointer"
+                            className="px-2.5 py-0.5 rounded-full bg-[#C4A657]/20 hover:bg-[#C4A657] text-[#E3CB80] hover:text-[#100F0D] border border-[#C4A657]/50 text-xs font-mono font-bold tabular-nums transition-colors cursor-pointer"
                             title={`Rolar Teste de ${info.nome} no chat`}
                           >
                             {formatModifier(mod)}
@@ -466,7 +468,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                                 privadoMestre: true,
                               })
                             }
-                            className="p-1 rounded bg-zinc-800 hover:bg-amber-600/30 text-zinc-400 hover:text-amber-300 transition-colors"
+                            className="p-1 rounded bg-[#100F0D] border border-[#373126] hover:border-[#C4A657] text-[#989080] hover:text-[#E3CB80] transition-colors cursor-pointer"
                             title={`Rolar ${info.nome} em Privado para o Mestre`}
                             aria-label={`Rolar ${info.nome} privado`}
                           >
@@ -478,52 +480,52 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                   })}
 
                   {/* Passive Wisdom (Perception) Box */}
-                  <div className="bg-[#1d1f2a] border border-zinc-700/80 rounded-xl p-2.5 text-center">
-                    <div className="text-lg font-mono font-bold text-amber-400 tabular-nums">
+                  <div className="bg-[#2C281F] border border-[#373126] rounded-xl p-2.5 text-center">
+                    <div className="text-lg font-mono font-bold text-[#E3CB80] tabular-nums">
                       {passivePerception}
                     </div>
-                    <div className="text-[10px] font-semibold text-zinc-400 uppercase leading-tight mt-0.5">
+                    <div className="text-[10px] font-semibold text-[#989080] uppercase leading-tight mt-0.5">
                       Sabedoria Passiva (Percepção)
                     </div>
                   </div>
                 </div>
 
-                {/* Right Sub-Column (8 cols): Inspiration, Proficiency, Saving Throws, 18 Skills */}
-                <div className="col-span-8 space-y-3">
+                {/* Right Sub-Column (9 cols): Inspiration, Proficiency, Saving Throws, 18 Skills */}
+                <div className="col-span-9 space-y-3">
                   {/* Inspiration & Proficiency Bonus */}
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
                       onClick={() => updateField('inspiracao', !sheet.inspiracao)}
-                      className={`p-2.5 rounded-xl border text-left flex items-center justify-between transition-colors ${
+                      className={`p-2.5 rounded-xl border text-left flex items-center justify-between transition-colors cursor-pointer ${
                         sheet.inspiracao
-                          ? 'bg-amber-500/20 border-amber-500 text-amber-200'
-                          : 'bg-[#1d1f2a] border-zinc-800 text-zinc-400'
+                          ? 'bg-[#C4A657]/20 border-[#C4A657] text-[#E3CB80]'
+                          : 'bg-[#2C281F] border-[#373126] text-[#989080]'
                       }`}
                     >
                       <span className="text-xs font-semibold">Inspiração</span>
                       <Sparkles className="w-4 h-4" />
                     </button>
 
-                    <div className="bg-[#1d1f2a] border border-zinc-800 rounded-xl p-2.5 flex items-center justify-between">
-                      <span className="text-xs font-semibold text-zinc-300">Proficiência</span>
+                    <div className="bg-[#2C281F] border border-[#373126] rounded-xl p-2.5 flex items-center justify-between">
+                      <span className="text-xs font-semibold text-[#E8E1D2]">Proficiência</span>
                       <input
                         type="number"
                         aria-label="Bônus de Proficiência"
                         value={sheet.bonusProficiencia}
                         onChange={(e) => updateField('bonusProficiencia', Number(e.target.value) || 2)}
-                        className="w-10 text-right font-mono font-bold text-sm text-violet-400 bg-transparent focus:outline-none tabular-nums"
+                        className="w-10 text-right font-mono font-bold text-sm text-[#E3CB80] bg-transparent focus:outline-none tabular-nums"
                       />
                     </div>
                   </div>
 
                   {/* TESTES DE RESISTÊNCIA (SAVING THROWS) — Public + Private GM Roll Buttons */}
-                  <div className="bg-[#1d1f2a] border border-zinc-700/80 rounded-xl p-3">
+                  <div className="bg-[#2C281F] border border-[#373126] rounded-xl p-3">
                     <div className="flex items-center justify-between mb-2">
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-300">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-[#E3CB80]">
                         Testes de Resistência (Salvaguardas)
                       </h3>
-                      <span className="text-[10px] text-zinc-400">Chat / GM</span>
+                      <span className="text-[10px] text-[#989080]">Chat / GM</span>
                     </div>
                     <div className="space-y-1.5">
                       {ABILITY_ORDER.map((ability) => {
@@ -533,7 +535,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                         return (
                           <div
                             key={ability}
-                            className="flex items-center justify-between gap-1.5 py-1 px-1.5 rounded-lg hover:bg-zinc-800/60 transition-colors"
+                            className="flex items-center justify-between gap-1.5 py-1 px-1.5 rounded-lg hover:bg-[#373126]/60 transition-colors"
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <input
@@ -541,12 +543,12 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                                 checked={isProf}
                                 onChange={() => toggleSaveProficiency(ability)}
                                 aria-label={`Proficiência em Salvaguarda de ${label}`}
-                                className="rounded-full border-zinc-600 text-violet-600 focus:ring-0 cursor-pointer"
+                                className="rounded-full border-[#373126] accent-[#C4A657] focus:ring-0 cursor-pointer"
                               />
-                              <span className="text-xs font-mono font-bold text-violet-300 w-7 tabular-nums">
+                              <span className="text-xs font-mono font-bold text-[#E3CB80] w-7 tabular-nums">
                                 {formatModifier(totalBonus)}
                               </span>
-                              <span className="text-xs text-zinc-200 truncate">{label}</span>
+                              <span className="text-xs text-[#E8E1D2] truncate">{label}</span>
                             </div>
 
                             <div className="flex items-center gap-1 shrink-0">
@@ -561,11 +563,11 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                                     privadoMestre: rollPrivateDefault,
                                   })
                                 }
-                                className="flex items-center gap-1 px-2 py-0.5 rounded bg-violet-600/25 hover:bg-violet-600 text-violet-200 hover:text-white text-[11px] font-medium transition-colors cursor-pointer"
+                                className="p-1 rounded bg-[#C4A657]/20 hover:bg-[#C4A657] text-[#E3CB80] hover:text-[#100F0D] transition-colors cursor-pointer"
                                 title={`Rolar Salvaguarda de ${label} no Chat de Dados`}
+                                aria-label={`Rolar Salvaguarda de ${label}`}
                               >
-                                <Dices className="w-3 h-3" />
-                                Rolar
+                                <Dices className="w-3.5 h-3.5" />
                               </button>
                               <button
                                 type="button"
@@ -578,12 +580,11 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                                     privadoMestre: true,
                                   })
                                 }
-                                className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-amber-600/30 text-zinc-400 hover:text-amber-300 text-[10px] font-medium transition-colors cursor-pointer"
+                                className="p-1 rounded bg-[#100F0D] border border-[#373126] hover:border-[#C4A657] text-[#989080] hover:text-[#E3CB80] transition-colors cursor-pointer"
                                 title={`Rolar Salvaguarda de ${label} em Privado para o Mestre`}
                                 aria-label={`Rolar Salvaguarda de ${label} em Privado`}
                               >
-                                <EyeOff className="w-3 h-3" />
-                                GM
+                                <EyeOff className="w-3.5 h-3.5" />
                               </button>
                             </div>
                           </div>
@@ -593,17 +594,17 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                   </div>
 
                   {/* PERÍCIAS (18 SKILLS WITH 2 CHECKBOXES: PROFICIENTE + EXPERTISE 2X) */}
-                  <div className="bg-[#1d1f2a] border border-zinc-700/80 rounded-xl p-3">
+                  <div className="bg-[#2C281F] border border-[#373126] rounded-xl p-3">
                     <div className="flex items-center justify-between mb-2">
                       <div>
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-300">
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-[#E3CB80]">
                           Perícias (18 Perícias D&D)
                         </h3>
-                        <span className="text-[10px] text-zinc-400">
+                        <span className="text-[10px] text-[#989080]">
                           1º Quadrado: Proficiente · 2º Quadrado: Expertise (2× Prof)
                         </span>
                       </div>
-                      <span className="text-[10px] text-zinc-400">Chat / GM</span>
+                      <span className="text-[10px] text-[#989080]">Chat / GM</span>
                     </div>
                     <div className="space-y-1 max-h-[340px] overflow-y-auto pr-1">
                       {DND_SKILLS.map((skill) => {
@@ -613,7 +614,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                         return (
                           <div
                             key={skill.key}
-                            className="flex items-center justify-between gap-1 py-1 px-1.5 rounded hover:bg-zinc-800/60 transition-colors"
+                            className="flex items-center justify-between gap-1 py-1 px-1.5 rounded hover:bg-[#373126]/60 transition-colors"
                           >
                             <div className="flex items-center gap-1.5 min-w-0">
                               <input
@@ -622,7 +623,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                                 onChange={() => toggleSkillProficiency(skill.key)}
                                 aria-label={`Proficiência em ${skill.label}`}
                                 title="1º Quadrado: Proficiente (+Proficiência)"
-                                className="rounded border-zinc-600 accent-violet-600 focus:ring-0 cursor-pointer"
+                                className="rounded border-[#373126] accent-[#547C55] focus:ring-0 cursor-pointer"
                               />
                               <input
                                 type="checkbox"
@@ -630,21 +631,21 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                                 onChange={() => toggleSkillExpertise(skill.key)}
                                 aria-label={`Expertise em ${skill.label}`}
                                 title="2º Quadrado: Expertise (Dobra o bônus de Proficiência!)"
-                                className="rounded border-amber-500/80 accent-amber-500 focus:ring-0 cursor-pointer"
+                                className="rounded border-[#C4A657] accent-[#C4A657] focus:ring-0 cursor-pointer"
                               />
                               <span
                                 className={`text-xs font-mono font-bold w-7 tabular-nums ${
                                   isExp
-                                    ? 'text-amber-300'
+                                    ? 'text-[#E3CB80]'
                                     : isProf
-                                      ? 'text-emerald-400'
-                                      : 'text-zinc-300'
+                                      ? 'text-[#547C55]'
+                                      : 'text-[#E8E1D2]'
                                 }`}
                               >
                                 {formatModifier(bonus)}
                               </span>
-                              <span className="text-xs text-zinc-200 truncate">{skill.label}</span>
-                              <span className="text-[10px] text-zinc-500">
+                              <span className="text-xs text-[#E8E1D2] truncate">{skill.label}</span>
+                              <span className="text-[10px] text-[#989080]">
                                 ({skill.abilityShort})
                               </span>
                             </div>
@@ -661,7 +662,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                                     privadoMestre: rollPrivateDefault,
                                   })
                                 }
-                                className="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-violet-600 text-zinc-300 hover:text-white text-[10px] transition-colors cursor-pointer"
+                                className="px-1.5 py-0.5 rounded bg-[#100F0D] border border-[#373126] hover:bg-[#C4A657] hover:border-[#C4A657] text-[#E8E1D2] hover:text-[#100F0D] text-[10px] transition-colors cursor-pointer"
                                 title={`Rolar ${skill.label} no Chat`}
                               >
                                 <Dices className="w-3 h-3" />
@@ -677,7 +678,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                                     privadoMestre: true,
                                   })
                                 }
-                                className="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-amber-600/30 text-zinc-400 hover:text-amber-300 text-[10px] transition-colors cursor-pointer"
+                                className="px-1.5 py-0.5 rounded bg-[#100F0D] border border-[#373126] hover:border-[#C4A657] text-[#989080] hover:text-[#E3CB80] text-[10px] transition-colors cursor-pointer"
                                 title={`Rolar ${skill.label} no Privado do Mestre`}
                               >
                                 <EyeOff className="w-3 h-3" />
@@ -695,21 +696,21 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
               <div className="lg:col-span-4 space-y-4">
                 {/* Top Combat Triad: CA, Iniciativa ({iniciativa}), Deslocamento */}
                 <div className="grid grid-cols-3 gap-2.5">
-                  <div className="bg-[#1d1f2a] border border-zinc-700/80 rounded-xl p-3 text-center">
-                    <Shield className="w-4 h-4 text-sky-400 mx-auto mb-1" />
+                  <div className="bg-[#2C281F] border border-[#373126] rounded-xl p-3 text-center">
+                    <Shield className="w-4 h-4 text-[#C4A657] mx-auto mb-1" />
                     <input
                       type="number"
                       aria-label="Classe de Armadura"
                       value={sheet.classeArmadura}
                       onChange={(e) => updateField('classeArmadura', Number(e.target.value) || 10)}
-                      className="w-full text-center text-xl font-bold font-mono tabular-nums text-white bg-transparent focus:outline-none"
+                      className="w-full text-center text-xl font-bold font-mono tabular-nums text-[#E8E1D2] bg-transparent focus:outline-none"
                     />
-                    <span className="text-[10px] font-bold uppercase text-zinc-400 block mt-0.5">
+                    <span className="text-[10px] font-bold uppercase text-[#989080] block mt-0.5">
                       Classe Armd
                     </span>
                   </div>
 
-                  <div className="bg-[#1d1f2a] border border-violet-500/40 rounded-xl p-3 text-center">
+                  <div className="bg-[#2C281F] border border-[#C4A657]/50 rounded-xl p-3 text-center">
                     <div className="flex items-center justify-center gap-1">
                       <button
                         type="button"
@@ -722,82 +723,82 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                             privadoMestre: rollPrivateDefault,
                           })
                         }
-                        className="text-xl font-bold font-mono tabular-nums text-violet-300 hover:text-white cursor-pointer"
+                        className="text-xl font-bold font-mono tabular-nums text-[#E3CB80] hover:text-[#E8E1D2] cursor-pointer"
                         title="Clique para rolar 1d20+{iniciativa}"
                       >
                         {formatModifier(initMod)}
                       </button>
                     </div>
-                    <span className="text-[10px] font-bold uppercase text-violet-300 block mt-1">
+                    <span className="text-[10px] font-bold uppercase text-[#C4A657] block mt-1">
                       {'{iniciativa}'}
                     </span>
                   </div>
 
-                  <div className="bg-[#1d1f2a] border border-zinc-700/80 rounded-xl p-3 text-center">
+                  <div className="bg-[#2C281F] border border-[#373126] rounded-xl p-3 text-center">
                     <input
                       type="text"
                       aria-label="Deslocamento"
                       value={sheet.deslocamento}
                       onChange={(e) => updateField('deslocamento', e.target.value)}
-                      className="w-full text-center text-lg font-bold font-mono text-white bg-transparent focus:outline-none mt-1"
+                      className="w-full text-center text-lg font-bold font-mono text-[#E8E1D2] bg-transparent focus:outline-none mt-1"
                     />
-                    <span className="text-[10px] font-bold uppercase text-zinc-400 block mt-1">
+                    <span className="text-[10px] font-bold uppercase text-[#989080] block mt-1">
                       Desloc.
                     </span>
                   </div>
                 </div>
 
                 {/* Hit Points (Pontos de Vida Atuais, Máximos e Temporários) */}
-                <div className="bg-[#1d1f2a] border border-zinc-700/80 rounded-xl p-3.5 space-y-3">
+                <div className="bg-[#2C281F] border border-[#373126] rounded-xl p-3.5 space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase text-emerald-400 flex items-center gap-1.5">
+                    <span className="text-xs font-bold uppercase text-[#547C55] flex items-center gap-1.5">
                       <Heart className="w-4 h-4" />
                       Pontos de Vida
                     </span>
-                    <span className="text-xs font-mono text-zinc-400">
+                    <span className="text-xs font-mono text-[#989080]">
                       Dados de Vida: {sheet.dadosVidaTotal}
                     </span>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2.5">
-                    <div className="bg-[#14151c] border border-zinc-800 rounded-lg p-2 text-center">
-                      <span className="text-[10px] text-zinc-400 block">PV ATUAIS</span>
+                    <div className="bg-[#100F0D] border border-[#373126] rounded-lg p-2 text-center">
+                      <span className="text-[10px] text-[#989080] block">PV ATUAIS</span>
                       <input
                         type="number"
                         aria-label="Pontos de Vida Atuais"
                         value={sheet.pvAtual}
                         onChange={(e) => updateField('pvAtual', Number(e.target.value))}
-                        className="w-full text-center text-lg font-bold font-mono tabular-nums text-emerald-400 bg-transparent focus:outline-none"
+                        className="w-full text-center text-lg font-bold font-mono tabular-nums text-[#547C55] bg-transparent focus:outline-none"
                       />
                     </div>
-                    <div className="bg-[#14151c] border border-zinc-800 rounded-lg p-2 text-center">
-                      <span className="text-[10px] text-zinc-400 block">PV TOTAIS</span>
+                    <div className="bg-[#100F0D] border border-[#373126] rounded-lg p-2 text-center">
+                      <span className="text-[10px] text-[#989080] block">PV TOTAIS</span>
                       <input
                         type="number"
                         aria-label="Pontos de Vida Totais"
                         value={sheet.pvMaximo}
                         onChange={(e) => updateField('pvMaximo', Number(e.target.value))}
-                        className="w-full text-center text-lg font-bold font-mono tabular-nums text-white bg-transparent focus:outline-none"
+                        className="w-full text-center text-lg font-bold font-mono tabular-nums text-[#E8E1D2] bg-transparent focus:outline-none"
                       />
                     </div>
-                    <div className="bg-[#14151c] border border-zinc-800 rounded-lg p-2 text-center">
-                      <span className="text-[10px] text-zinc-400 block">TEMPORÁRIOS</span>
+                    <div className="bg-[#100F0D] border border-[#373126] rounded-lg p-2 text-center">
+                      <span className="text-[10px] text-[#989080] block">TEMPORÁRIOS</span>
                       <input
                         type="number"
                         aria-label="Pontos de Vida Temporários"
                         value={sheet.pvTemporario}
                         onChange={(e) => updateField('pvTemporario', Number(e.target.value))}
-                        className="w-full text-center text-lg font-bold font-mono tabular-nums text-sky-400 bg-transparent focus:outline-none"
+                        className="w-full text-center text-lg font-bold font-mono tabular-nums text-[#E3CB80] bg-transparent focus:outline-none"
                       />
                     </div>
                   </div>
 
                   {/* Death Saves (Testes Contra a Morte) */}
-                  <div className="flex items-center justify-between pt-2 border-t border-zinc-800 text-xs">
-                    <span className="text-zinc-400 font-medium">Testes Contra a Morte</span>
+                  <div className="flex items-center justify-between pt-2 border-t border-[#373126] text-xs">
+                    <span className="text-[#989080] font-medium">Testes Contra a Morte</span>
                     <div className="flex items-center gap-3">
                       <div className="flex items-center gap-1">
-                        <span className="text-[10px] text-emerald-400 mr-1">Sucessos</span>
+                        <span className="text-[10px] text-[#547C55] mr-1">Sucessos</span>
                         {[1, 2, 3].map((n) => (
                           <button
                             key={n}
@@ -805,17 +806,17 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                             onClick={() =>
                               updateField('sucessosMorte', sheet.sucessosMorte === n ? n - 1 : n)
                             }
-                            className={`w-3.5 h-3.5 rounded-full border ${
+                            className={`w-3.5 h-3.5 rounded-full border cursor-pointer ${
                               sheet.sucessosMorte >= n
-                                ? 'bg-emerald-500 border-emerald-400'
-                                : 'border-zinc-600'
+                                ? 'bg-[#547C55] border-[#547C55]'
+                                : 'border-[#373126]'
                             }`}
                             aria-label={`Sucesso contra a morte ${n}`}
                           />
                         ))}
                       </div>
                       <div className="flex items-center gap-1">
-                        <span className="text-[10px] text-rose-400 mr-1">Fracassos</span>
+                        <span className="text-[10px] text-[#843F3A] mr-1">Fracassos</span>
                         {[1, 2, 3].map((n) => (
                           <button
                             key={n}
@@ -823,8 +824,8 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                             onClick={() =>
                               updateField('fracassosMorte', sheet.fracassosMorte === n ? n - 1 : n)
                             }
-                            className={`w-3.5 h-3.5 rounded-full border ${
-                              sheet.fracassosMorte >= n ? 'bg-rose-500 border-rose-400' : 'border-zinc-600'
+                            className={`w-3.5 h-3.5 rounded-full border cursor-pointer ${
+                              sheet.fracassosMorte >= n ? 'bg-[#843F3A] border-[#843F3A]' : 'border-[#373126]'
                             }`}
                             aria-label={`Fracasso contra a morte ${n}`}
                           />
@@ -836,16 +837,16 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
 
                 {/* CONDIÇÕES DE STATUS (D&D 5E OFICIAL) — Sincroniza Ícones sobre o Token no Mapa Tático */}
                 <div
-                  className="bg-[#1d1f2a] border border-zinc-700/80 rounded-xl p-3.5 space-y-2.5"
+                  className="bg-[#2C281F] border border-[#373126] rounded-xl p-3.5 space-y-2.5"
                   data-testid="sheet-conditions-panel"
                 >
                   <div className="flex items-center justify-between">
                     <div>
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-[#E3CB80] flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-[#C4A657]" />
                         Condições de Status (D&D 5e)
                       </h3>
-                      <span className="text-[10px] text-zinc-400 block">
+                      <span className="text-[10px] text-[#989080] block">
                         Aplica ícones visuais diretamente sobre o token no mapa tático
                       </span>
                     </div>
@@ -853,7 +854,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                       <button
                         type="button"
                         onClick={() => updateField('condicoes', [])}
-                        className="px-2 py-0.5 rounded bg-rose-950/70 hover:bg-rose-800 border border-rose-500/40 text-[10px] font-semibold text-rose-300 hover:text-white transition-colors cursor-pointer"
+                        className="px-2 py-0.5 rounded bg-[#843F3A]/25 hover:bg-[#843F3A] border border-[#843F3A]/60 text-[10px] font-semibold text-[#E8E1D2] transition-colors cursor-pointer"
                         title="Remover todas as condições ativas"
                       >
                         Limpar ({sheet.condicoes?.length})
@@ -880,8 +881,8 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                           data-testid={`condition-btn-${cond.key}`}
                           className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg border text-left text-[11px] font-medium transition-all cursor-pointer ${
                             active
-                              ? 'bg-zinc-900 text-white shadow-md ring-1'
-                              : 'bg-[#14151c] border-zinc-800/90 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700'
+                              ? 'bg-[#211E18] text-[#E8E1D2] shadow-md ring-1'
+                              : 'bg-[#100F0D] border-[#373126] text-[#989080] hover:text-[#E8E1D2] hover:border-[#C4A657]/50'
                           }`}
                           style={
                             active
@@ -901,8 +902,8 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
 
                   {/* Active Conditions Mechanical Summary List */}
                   {(sheet.condicoes?.length || 0) > 0 && (
-                    <div className="pt-2 border-t border-zinc-800/90 space-y-1">
-                      <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 block">
+                    <div className="pt-2 border-t border-[#373126] space-y-1">
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-[#989080] block">
                         Efeitos Ativos no Token ({sheet.condicoes?.length}):
                       </span>
                       <div className="space-y-1 max-h-28 overflow-y-auto pr-1">
@@ -911,7 +912,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                           return (
                             <div
                               key={meta.key}
-                              className="flex items-start justify-between gap-2 px-2 py-1 rounded bg-[#14151c] border border-zinc-800 text-[11px]"
+                              className="flex items-start justify-between gap-2 px-2 py-1 rounded bg-[#100F0D] border border-[#373126] text-[11px]"
                             >
                               <div className="min-w-0">
                                 <span
@@ -920,7 +921,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                                 >
                                   {meta.icon} {meta.label}:
                                 </span>
-                                <span className="text-zinc-300">{meta.resumo}</span>
+                                <span className="text-[#E8E1D2]">{meta.resumo}</span>
                               </div>
                               <button
                                 type="button"
@@ -930,7 +931,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                                     toggleConditionInList(sheet.condicoes, meta.key)
                                   )
                                 }
-                                className="text-zinc-500 hover:text-rose-400 shrink-0 cursor-pointer"
+                                className="text-[#989080] hover:text-[#843F3A] shrink-0 cursor-pointer"
                                 title={`Remover ${meta.label}`}
                               >
                                 <X className="w-3.5 h-3.5" />
@@ -944,21 +945,21 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                 </div>
 
                 {/* ATAQUES E MAGIAS */}
-                <div className="bg-[#1d1f2a] border border-zinc-700/80 rounded-xl p-3.5">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-300 mb-2.5">
+                <div className="bg-[#2C281F] border border-[#373126] rounded-xl p-3.5">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#E3CB80] mb-2.5">
                     Ataques e Conjurações Rápidas
                   </h3>
                   <div className="space-y-2 mb-3">
                     {sheet.ataques.map((atk) => (
                       <div
                         key={atk.id}
-                        className="bg-[#14151c] border border-zinc-800 rounded-lg p-2.5 flex items-center justify-between gap-2"
+                        className="bg-[#100F0D] border border-[#373126] rounded-lg p-2.5 flex items-center justify-between gap-2"
                       >
                         <div className="min-w-0">
-                          <div className="text-xs font-bold text-white truncate">{atk.nome}</div>
-                          <div className="text-[11px] font-mono text-zinc-400">
-                            Bônus: <span className="text-violet-300">{atk.bonusAtaque}</span> · Dano:{' '}
-                            <span className="text-rose-300">{atk.danoFormula}</span> ({atk.tipoDano})
+                          <div className="text-xs font-bold text-[#E8E1D2] truncate">{atk.nome}</div>
+                          <div className="text-[11px] font-mono text-[#989080]">
+                            Bônus: <span className="text-[#E3CB80]">{atk.bonusAtaque}</span> · Dano:{' '}
+                            <span className="text-[#843F3A]">{atk.danoFormula}</span> ({atk.tipoDano})
                           </div>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
@@ -977,7 +978,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                                 privadoMestre: rollPrivateDefault,
                               })
                             }
-                            className="px-2.5 py-1 rounded bg-rose-600/30 hover:bg-rose-600 text-rose-200 hover:text-white text-xs font-medium transition-colors cursor-pointer"
+                            className="px-2.5 py-1 rounded bg-[#843F3A]/35 hover:bg-[#843F3A] border border-[#843F3A]/60 text-[#E8E1D2] text-xs font-semibold transition-colors cursor-pointer"
                           >
                             Atacar
                           </button>
@@ -996,7 +997,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                                 privadoMestre: true,
                               })
                             }
-                            className="p-1.5 rounded bg-zinc-800 hover:bg-amber-600/30 text-zinc-400 hover:text-amber-300"
+                            className="p-1.5 rounded bg-[#211E18] border border-[#373126] hover:border-[#C4A657] text-[#989080] hover:text-[#E3CB80] cursor-pointer"
                             title="Atacar em Privado (Mestre)"
                           >
                             <EyeOff className="w-3.5 h-3.5" />
@@ -1009,7 +1010,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                                 sheet.ataques.filter((a) => a.id !== atk.id)
                               )
                             }
-                            className="p-1 text-zinc-500 hover:text-rose-400"
+                            className="p-1 text-[#989080] hover:text-[#843F3A] cursor-pointer"
                             aria-label={`Remover ataque ${atk.nome}`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -1026,25 +1027,25 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                       placeholder="Nome da arma/ataque"
                       value={newAttackName}
                       onChange={(e) => setNewAttackName(e.target.value)}
-                      className="col-span-5 px-2 py-1 text-xs bg-[#14151c] border border-zinc-800 rounded text-white"
+                      className="col-span-5 px-2 py-1 text-xs bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded text-[#E8E1D2] placeholder-[#989080] focus:outline-none"
                     />
                     <input
                       type="text"
                       placeholder="+7"
                       value={newAttackBonus}
                       onChange={(e) => setNewAttackBonus(e.target.value)}
-                      className="col-span-2 px-2 py-1 text-xs font-mono bg-[#14151c] border border-zinc-800 rounded text-white"
+                      className="col-span-2 px-2 py-1 text-xs font-mono bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded text-[#E8E1D2] placeholder-[#989080] focus:outline-none"
                     />
                     <input
                       type="text"
                       placeholder="1d8+4"
                       value={newAttackDamage}
                       onChange={(e) => setNewAttackDamage(e.target.value)}
-                      className="col-span-3 px-2 py-1 text-xs font-mono bg-[#14151c] border border-zinc-800 rounded text-white"
+                      className="col-span-3 px-2 py-1 text-xs font-mono bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded text-[#E8E1D2] placeholder-[#989080] focus:outline-none"
                     />
                     <button
                       type="submit"
-                      className="col-span-2 bg-zinc-800 hover:bg-violet-600 text-white rounded flex items-center justify-center text-xs"
+                      className="col-span-2 bg-[#C4A657] hover:bg-[#E3CB80] text-[#100F0D] font-bold rounded flex items-center justify-center text-xs cursor-pointer"
                       aria-label="Adicionar ataque"
                     >
                       <Plus className="w-4 h-4" />
@@ -1053,13 +1054,13 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                 </div>
 
                 {/* SISTEMA DE MACROS CUSTOMIZÁVEIS */}
-                <div className="bg-[#1d1f2a] border border-violet-500/30 rounded-xl p-3.5">
+                <div className="bg-[#2C281F] border border-[#C4A657]/40 rounded-xl p-3.5">
                   <div className="flex items-center justify-between mb-2">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-violet-300 flex items-center gap-1.5">
-                      <Zap className="w-3.5 h-3.5" />
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#E3CB80] flex items-center gap-1.5">
+                      <Zap className="w-3.5 h-3.5 text-[#C4A657]" />
                       Macros Customizáveis de Habilidades
                     </h3>
-                    <span className="text-[10px] font-mono text-zinc-400">
+                    <span className="text-[10px] font-mono text-[#989080]">
                       Aceita {'{iniciativa}'}, {'{forca_mod}'}, {'{proficiencia}'}
                     </span>
                   </div>
@@ -1068,15 +1069,15 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                     {sheet.macros.map((mac) => (
                       <div
                         key={mac.id}
-                        className="bg-[#14151c] border border-zinc-800 rounded-lg p-2.5 flex items-center justify-between gap-2"
+                        className="bg-[#100F0D] border border-[#373126] rounded-lg p-2.5 flex items-center justify-between gap-2"
                       >
                         <div className="min-w-0">
-                          <div className="text-xs font-bold text-white truncate">{mac.nome}</div>
-                          <div className="text-[11px] font-mono text-violet-300 truncate">
+                          <div className="text-xs font-bold text-[#E8E1D2] truncate">{mac.nome}</div>
+                          <div className="text-[11px] font-mono text-[#E3CB80] truncate">
                             {mac.formula} {mac.danoFormula ? `· Dano: ${mac.danoFormula}` : ''}
                           </div>
                           {mac.descricao && (
-                            <div className="text-[11px] text-zinc-400 truncate">{mac.descricao}</div>
+                            <div className="text-[11px] text-[#989080] truncate">{mac.descricao}</div>
                           )}
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
@@ -1093,7 +1094,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                                 detalhesTexto: mac.descricao,
                               })
                             }
-                            className="px-2.5 py-1 rounded bg-violet-600 hover:bg-violet-500 text-white text-xs font-medium transition-colors cursor-pointer"
+                            className="px-2.5 py-1 rounded bg-[#C4A657] hover:bg-[#E3CB80] text-[#100F0D] text-xs font-bold transition-colors cursor-pointer"
                           >
                             Executar
                           </button>
@@ -1110,7 +1111,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                                 detalhesTexto: mac.descricao,
                               })
                             }
-                            className="p-1.5 rounded bg-zinc-800 hover:bg-amber-600/30 text-zinc-400 hover:text-amber-300"
+                            className="p-1.5 rounded bg-[#211E18] border border-[#373126] hover:border-[#C4A657] text-[#989080] hover:text-[#E3CB80] cursor-pointer"
                             title="Executar Macro em Privado para o Mestre"
                           >
                             <EyeOff className="w-3.5 h-3.5" />
@@ -1123,7 +1124,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                                 sheet.macros.filter((m) => m.id !== mac.id)
                               )
                             }
-                            className="p-1 text-zinc-500 hover:text-rose-400"
+                            className="p-1 text-[#989080] hover:text-[#843F3A] cursor-pointer"
                             aria-label={`Excluir macro ${mac.nome}`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -1134,21 +1135,21 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                   </div>
 
                   {/* Create Custom Macro Form */}
-                  <form onSubmit={handleAddMacro} className="space-y-2 pt-2 border-t border-zinc-800">
+                  <form onSubmit={handleAddMacro} className="space-y-2 pt-2 border-t border-[#373126]">
                     <div className="grid grid-cols-2 gap-1.5">
                       <input
                         type="text"
                         placeholder="Nome da Macro (ex: Ataque Furtivo)"
                         value={newMacroName}
                         onChange={(e) => setNewMacroName(e.target.value)}
-                        className="px-2.5 py-1.5 text-xs bg-[#14151c] border border-zinc-700 rounded text-white"
+                        className="px-2.5 py-1.5 text-xs bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded text-[#E8E1D2] placeholder-[#989080] focus:outline-none"
                       />
                       <input
                         type="text"
                         placeholder="Fórmula (ex: 1d20+{destreza_mod})"
                         value={newMacroFormula}
                         onChange={(e) => setNewMacroFormula(e.target.value)}
-                        className="px-2.5 py-1.5 text-xs font-mono bg-[#14151c] border border-zinc-700 rounded text-white"
+                        className="px-2.5 py-1.5 text-xs font-mono bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded text-[#E8E1D2] placeholder-[#989080] focus:outline-none"
                       />
                     </div>
                     <div className="flex gap-1.5">
@@ -1157,18 +1158,18 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                         placeholder="Dano extra opcional (ex: 3d6)"
                         value={newMacroDamage}
                         onChange={(e) => setNewMacroDamage(e.target.value)}
-                        className="w-1/3 px-2.5 py-1.5 text-xs font-mono bg-[#14151c] border border-zinc-700 rounded text-white"
+                        className="w-1/3 px-2.5 py-1.5 text-xs font-mono bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded text-[#E8E1D2] placeholder-[#989080] focus:outline-none"
                       />
                       <input
                         type="text"
                         placeholder="Descrição ou efeito..."
                         value={newMacroDesc}
                         onChange={(e) => setNewMacroDesc(e.target.value)}
-                        className="flex-1 px-2.5 py-1.5 text-xs bg-[#14151c] border border-zinc-700 rounded text-white"
+                        className="flex-1 px-2.5 py-1.5 text-xs bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded text-[#E8E1D2] placeholder-[#989080] focus:outline-none"
                       />
                       <button
                         type="submit"
-                        className="px-3 py-1.5 bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold rounded whitespace-nowrap cursor-pointer"
+                        className="px-3 py-1.5 bg-[#C4A657] hover:bg-[#E3CB80] text-[#100F0D] text-xs font-bold rounded whitespace-nowrap cursor-pointer"
                       >
                         + Salvar Macro
                       </button>
@@ -1180,13 +1181,13 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
               {/* Column 3 (4 cols): Token Vision/Light, Personality, Coins, Inventory, & Features */}
               <div className="lg:col-span-4 space-y-4">
                 {/* Dynamic Token Vision & Light Configuration */}
-                <div className="bg-[#1d1f2a] border border-amber-500/30 rounded-xl p-3.5">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-amber-300 mb-2">
+                <div className="bg-[#2C281F] border border-[#C4A657]/40 rounded-xl p-3.5">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#E3CB80] mb-2">
                     Visão (Exclusiva) & Luz de Tocha (Pública) na Névoa
                   </h3>
                   <div className="grid grid-cols-2 gap-3 text-xs">
                     <div>
-                      <label className="text-zinc-400 block mb-1">
+                      <label className="text-[#989080] block mb-1">
                         Visão Pessoal (Só Você Vê)
                       </label>
                       <input
@@ -1195,11 +1196,11 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                         max={24}
                         value={sheet.visaoAlcanceQuadrados}
                         onChange={(e) => updateField('visaoAlcanceQuadrados', Number(e.target.value))}
-                        className="w-full px-2.5 py-1.5 font-mono tabular-nums bg-[#14151c] border border-zinc-700 rounded text-white"
+                        className="w-full px-2.5 py-1.5 font-mono tabular-nums bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded text-[#E8E1D2] focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="text-zinc-400 block mb-1">
+                      <label className="text-[#989080] block mb-1">
                         Luz / Tocha (Todos Veem)
                       </label>
                       <input
@@ -1208,7 +1209,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                         max={24}
                         value={sheet.luzAlcanceQuadrados}
                         onChange={(e) => updateField('luzAlcanceQuadrados', Number(e.target.value))}
-                        className="w-full px-2.5 py-1.5 font-mono tabular-nums bg-[#14151c] border border-zinc-700 rounded text-amber-300"
+                        className="w-full px-2.5 py-1.5 font-mono tabular-nums bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded text-[#E3CB80] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -1216,14 +1217,14 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
 
                 {/* 2 ESPAÇOS DEDICADOS: SOBRE A CLASSE & SOBRE A SUBCLASSE */}
                 <div
-                  className="bg-[#1d1f2a] border border-violet-500/35 rounded-xl p-3.5 space-y-3"
+                  className="bg-[#2C281F] border border-[#C4A657]/40 rounded-xl p-3.5 space-y-3"
                   data-testid="sheet-class-subclass-section"
                 >
-                  <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-violet-300">
+                  <div className="flex items-center justify-between border-b border-[#373126] pb-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#E3CB80]">
                       Classe & Subclasse (D&D 5e)
                     </h3>
-                    <span className="text-[10px] font-mono text-zinc-400">
+                    <span className="text-[10px] font-mono text-[#989080]">
                       {sheet.classeNivel}
                       {sheet.subclasse ? ` · ${sheet.subclasse}` : ''}
                     </span>
@@ -1234,7 +1235,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <label
                         htmlFor="sheet-sobre-classe"
-                        className="text-[10px] font-bold uppercase tracking-wider text-zinc-300"
+                        className="text-[10px] font-bold uppercase tracking-wider text-[#E8E1D2]"
                       >
                         1. Sobre a Classe ({sheet.classeNivel || 'Classe'})
                       </label>
@@ -1244,7 +1245,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                         placeholder="Ex: Guerreiro 5"
                         value={sheet.classeNivel}
                         onChange={(e) => updateField('classeNivel', e.target.value)}
-                        className="w-36 px-2 py-0.5 text-[11px] bg-[#14151c] border border-zinc-700 rounded text-zinc-100 focus:outline-none focus:border-violet-500"
+                        className="w-36 px-2 py-0.5 text-[11px] bg-[#100F0D] border border-[#373126] rounded text-[#E8E1D2] placeholder-[#989080] focus:outline-none focus:border-[#C4A657]"
                       />
                     </div>
                     <textarea
@@ -1254,16 +1255,16 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                       placeholder="Anote aqui as características, proficiências, recursos e habilidades principais da sua Classe..."
                       value={sheet.sobreClasse || ''}
                       onChange={(e) => updateField('sobreClasse', e.target.value)}
-                      className="w-full p-2 text-xs bg-[#14151c] border border-zinc-800 rounded-lg text-zinc-200 focus:outline-none focus:border-violet-500"
+                      className="w-full p-2 text-xs bg-[#100F0D] border border-[#373126] rounded-lg text-[#E8E1D2] placeholder-[#989080] focus:outline-none focus:border-[#C4A657]"
                     />
                   </div>
 
                   {/* Espaço 2: Sobre a Subclasse */}
-                  <div className="space-y-1.5 pt-2 border-t border-zinc-800/80">
+                  <div className="space-y-1.5 pt-2 border-t border-[#373126]">
                     <div className="flex items-center justify-between gap-2">
                       <label
                         htmlFor="sheet-sobre-subclasse"
-                        className="text-[10px] font-bold uppercase tracking-wider text-violet-300"
+                        className="text-[10px] font-bold uppercase tracking-wider text-[#E3CB80]"
                       >
                         2. Sobre a Subclasse ({sheet.subclasse || 'Subclasse'})
                       </label>
@@ -1273,7 +1274,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                         placeholder="Ex: Mestre de Batalha"
                         value={sheet.subclasse || ''}
                         onChange={(e) => updateField('subclasse', e.target.value)}
-                        className="w-36 px-2 py-0.5 text-[11px] bg-[#14151c] border border-violet-500/40 rounded text-violet-200 focus:outline-none focus:border-violet-400"
+                        className="w-36 px-2 py-0.5 text-[11px] bg-[#100F0D] border border-[#C4A657]/50 rounded text-[#E3CB80] placeholder-[#989080] focus:outline-none focus:border-[#E3CB80]"
                       />
                     </div>
                     <textarea
@@ -1283,20 +1284,20 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                       placeholder="Anote aqui o arquétipo, tradição arcana, juramento ou círculo e as habilidades da sua Subclasse..."
                       value={sheet.sobreSubclasse || ''}
                       onChange={(e) => updateField('sobreSubclasse', e.target.value)}
-                      className="w-full p-2 text-xs bg-[#14151c] border border-zinc-800 rounded-lg text-zinc-200 focus:outline-none focus:border-violet-500"
+                      className="w-full p-2 text-xs bg-[#100F0D] border border-[#373126] rounded-lg text-[#E8E1D2] placeholder-[#989080] focus:outline-none focus:border-[#C4A657]"
                     />
                   </div>
                 </div>
 
                 {/* Moedas (PC, PP, PE, PO, PL) & Equipamento */}
-                <div className="bg-[#1d1f2a] border border-zinc-700/80 rounded-xl p-3.5">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-300 mb-2">
+                <div className="bg-[#2C281F] border border-[#373126] rounded-xl p-3.5">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#E3CB80] mb-2">
                     Moedas e Inventário
                   </h3>
                   <div className="grid grid-cols-5 gap-1.5 mb-3">
                     {(['pc', 'pp', 'pe', 'po', 'pl'] as const).map((coin) => (
-                      <div key={coin} className="bg-[#14151c] border border-zinc-800 rounded p-1.5 text-center">
-                        <span className="text-[10px] font-bold uppercase text-amber-400 block">
+                      <div key={coin} className="bg-[#100F0D] border border-[#373126] rounded p-1.5 text-center">
+                        <span className="text-[10px] font-bold uppercase text-[#C4A657] block">
                           {coin.toUpperCase()}
                         </span>
                         <input
@@ -1309,7 +1310,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                               [coin]: Number(e.target.value) || 0,
                             })
                           }
-                          className="w-full text-center text-xs font-mono tabular-nums text-white bg-transparent focus:outline-none"
+                          className="w-full text-center text-xs font-mono tabular-nums text-[#E8E1D2] bg-transparent focus:outline-none"
                         />
                       </div>
                     ))}
@@ -1319,12 +1320,12 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                     {sheet.inventario.map((item) => (
                       <div
                         key={item.id}
-                        className="flex items-center justify-between px-2.5 py-1.5 rounded bg-[#14151c] border border-zinc-800 text-xs"
+                        className="flex items-center justify-between px-2.5 py-1.5 rounded bg-[#100F0D] border border-[#373126] text-xs"
                       >
                         <div className="truncate">
-                          <span className="font-mono text-violet-300 mr-1.5">{item.quantidade}x</span>
-                          <span className="text-zinc-200">{item.nome}</span>
-                          <span className="text-zinc-500 ml-1.5">({item.peso})</span>
+                          <span className="font-mono text-[#E3CB80] mr-1.5">{item.quantidade}x</span>
+                          <span className="text-[#E8E1D2]">{item.nome}</span>
+                          <span className="text-[#989080] ml-1.5">({item.peso})</span>
                         </div>
                         <button
                           type="button"
@@ -1334,7 +1335,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                               sheet.inventario.filter((i) => i.id !== item.id)
                             )
                           }
-                          className="text-zinc-500 hover:text-rose-400 ml-2"
+                          className="text-[#989080] hover:text-[#843F3A] ml-2 cursor-pointer"
                           aria-label={`Remover item ${item.nome}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1349,17 +1350,17 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                       placeholder="Novo item ou equipamento..."
                       value={newItemName}
                       onChange={(e) => setNewItemName(e.target.value)}
-                      className="flex-1 px-2.5 py-1 text-xs bg-[#14151c] border border-zinc-800 rounded text-white"
+                      className="flex-1 px-2.5 py-1 text-xs bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded text-[#E8E1D2] placeholder-[#989080] focus:outline-none"
                     />
                     <input
                       type="number"
                       value={newItemQty}
                       onChange={(e) => setNewItemQty(Number(e.target.value))}
-                      className="w-12 px-1.5 py-1 text-xs font-mono bg-[#14151c] border border-zinc-800 rounded text-white text-center"
+                      className="w-12 px-1.5 py-1 text-xs font-mono bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded text-[#E8E1D2] text-center focus:outline-none"
                     />
                     <button
                       type="submit"
-                      className="px-2.5 py-1 bg-zinc-800 hover:bg-violet-600 text-white rounded text-xs"
+                      className="px-2.5 py-1 bg-[#C4A657] hover:bg-[#E3CB80] text-[#100F0D] font-bold rounded text-xs cursor-pointer"
                     >
                       + Item
                     </button>
@@ -1367,38 +1368,38 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                 </div>
 
                 {/* Personalidade, Ideais, Ligações, Defeitos */}
-                <div className="bg-[#1d1f2a] border border-zinc-700/80 rounded-xl p-3.5 space-y-2.5">
+                <div className="bg-[#2C281F] border border-[#373126] rounded-xl p-3.5 space-y-2.5">
                   <div>
-                    <label className="text-[10px] font-bold uppercase text-zinc-400 block mb-1">
+                    <label className="text-[10px] font-bold uppercase text-[#989080] block mb-1">
                       Traços de Personalidade
                     </label>
                     <textarea
                       rows={2}
                       value={sheet.tracosPersonalidade}
                       onChange={(e) => updateField('tracosPersonalidade', e.target.value)}
-                      className="w-full p-2 text-xs bg-[#14151c] border border-zinc-800 rounded text-zinc-200 focus:outline-none focus:border-violet-500"
+                      className="w-full p-2 text-xs bg-[#100F0D] border border-[#373126] rounded text-[#E8E1D2] focus:outline-none focus:border-[#C4A657]"
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] font-bold uppercase text-zinc-400 block mb-1">
+                    <label className="text-[10px] font-bold uppercase text-[#989080] block mb-1">
                       Ideais & Ligações
                     </label>
                     <textarea
                       rows={2}
                       value={sheet.ideais}
                       onChange={(e) => updateField('ideais', e.target.value)}
-                      className="w-full p-2 text-xs bg-[#14151c] border border-zinc-800 rounded text-zinc-200 focus:outline-none focus:border-violet-500"
+                      className="w-full p-2 text-xs bg-[#100F0D] border border-[#373126] rounded text-[#E8E1D2] focus:outline-none focus:border-[#C4A657]"
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] font-bold uppercase text-zinc-400 block mb-1">
+                    <label className="text-[10px] font-bold uppercase text-[#989080] block mb-1">
                       Características, Talentos & Idiomas
                     </label>
                     <textarea
                       rows={3}
                       value={sheet.caracteristicasHabilidades}
                       onChange={(e) => updateField('caracteristicasHabilidades', e.target.value)}
-                      className="w-full p-2 text-xs bg-[#14151c] border border-zinc-800 rounded text-zinc-200 focus:outline-none focus:border-violet-500"
+                      className="w-full p-2 text-xs bg-[#100F0D] border border-[#373126] rounded text-[#E8E1D2] focus:outline-none focus:border-[#C4A657]"
                     />
                   </div>
                 </div>
@@ -1409,7 +1410,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
           {/* PAGE 2: HISTÓRIA, APARÊNCIA, ALIADOS E TESOURO (Matches Page 2 of User PDF) */}
           {activePage === 'page2' && (
             <div className="space-y-5">
-              <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 bg-[#1d1f2a] border border-zinc-700/80 rounded-xl p-4">
+              <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 bg-[#2C281F] border border-[#373126] rounded-xl p-4">
                 {[
                   { label: 'IDADE', field: 'idade' as const },
                   { label: 'ALTURA', field: 'altura' as const },
@@ -1419,12 +1420,12 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                   { label: 'CABELOS', field: 'cabelos' as const },
                 ].map((item) => (
                   <div key={item.field}>
-                    <label className="text-[10px] font-bold text-zinc-400 block mb-1">{item.label}</label>
+                    <label className="text-[10px] font-bold text-[#989080] block mb-1">{item.label}</label>
                     <input
                       type="text"
                       value={sheet[item.field]}
                       onChange={(e) => updateField(item.field, e.target.value)}
-                      className="w-full px-2.5 py-1.5 text-xs bg-[#14151c] border border-zinc-800 rounded text-white"
+                      className="w-full px-2.5 py-1.5 text-xs bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded text-[#E8E1D2] focus:outline-none"
                     />
                   </div>
                 ))}
@@ -1432,12 +1433,12 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                 <div className="lg:col-span-4 space-y-4">
-                  <div className="bg-[#1d1f2a] border border-zinc-700/80 rounded-xl p-4 text-center">
+                  <div className="bg-[#2C281F] border border-[#373126] rounded-xl p-4 text-center">
                     <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs font-bold uppercase text-zinc-300">
+                      <span className="text-xs font-bold uppercase text-[#E3CB80]">
                         Aparência do Personagem
                       </span>
-                      <label className="flex items-center gap-1 text-xs text-violet-400 hover:underline cursor-pointer">
+                      <label className="flex items-center gap-1 text-xs text-[#C4A657] hover:text-[#E3CB80] hover:underline cursor-pointer">
                         <Upload className="w-3.5 h-3.5" />
                         Upload Sem Perda
                         <input
@@ -1448,7 +1449,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                         />
                       </label>
                     </div>
-                    <div className="w-full h-56 bg-[#14151c] border border-zinc-800 rounded-xl flex items-center justify-center overflow-hidden">
+                    <div className="w-full h-56 bg-[#100F0D] border border-[#373126] rounded-xl flex items-center justify-center overflow-hidden">
                       <img
                         src={sheet.aparenciaUrl || sheet.avatarUrl}
                         alt={sheet.nomePersonagem}
@@ -1457,53 +1458,53 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                     </div>
                   </div>
 
-                  <div className="bg-[#1d1f2a] border border-zinc-700/80 rounded-xl p-4">
-                    <label className="text-xs font-bold uppercase text-zinc-300 block mb-2">
+                  <div className="bg-[#2C281F] border border-[#373126] rounded-xl p-4">
+                    <label className="text-xs font-bold uppercase text-[#E3CB80] block mb-2">
                       História do Personagem
                     </label>
                     <textarea
                       rows={8}
                       value={sheet.historiaPersonagem}
                       onChange={(e) => updateField('historiaPersonagem', e.target.value)}
-                      className="w-full p-3 text-xs bg-[#14151c] border border-zinc-800 rounded-lg text-zinc-200 leading-relaxed"
+                      className="w-full p-3 text-xs bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-lg text-[#E8E1D2] leading-relaxed focus:outline-none"
                     />
                   </div>
                 </div>
 
                 <div className="lg:col-span-8 space-y-4">
-                  <div className="bg-[#1d1f2a] border border-zinc-700/80 rounded-xl p-4">
-                    <label className="text-xs font-bold uppercase text-zinc-300 block mb-2">
+                  <div className="bg-[#2C281F] border border-[#373126] rounded-xl p-4">
+                    <label className="text-xs font-bold uppercase text-[#E3CB80] block mb-2">
                       Aliados e Organizações
                     </label>
                     <textarea
                       rows={5}
                       value={sheet.aliadosOrganizacoes}
                       onChange={(e) => updateField('aliadosOrganizacoes', e.target.value)}
-                      className="w-full p-3 text-xs bg-[#14151c] border border-zinc-800 rounded-lg text-zinc-200"
+                      className="w-full p-3 text-xs bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-lg text-[#E8E1D2] focus:outline-none"
                     />
                   </div>
 
-                  <div className="bg-[#1d1f2a] border border-zinc-700/80 rounded-xl p-4">
-                    <label className="text-xs font-bold uppercase text-zinc-300 block mb-2">
+                  <div className="bg-[#2C281F] border border-[#373126] rounded-xl p-4">
+                    <label className="text-xs font-bold uppercase text-[#E3CB80] block mb-2">
                       Outras Características e Idiomas
                     </label>
                     <textarea
                       rows={5}
                       value={sheet.idiomasProficiencias}
                       onChange={(e) => updateField('idiomasProficiencias', e.target.value)}
-                      className="w-full p-3 text-xs bg-[#14151c] border border-zinc-800 rounded-lg text-zinc-200"
+                      className="w-full p-3 text-xs bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-lg text-[#E8E1D2] focus:outline-none"
                     />
                   </div>
 
-                  <div className="bg-[#1d1f2a] border border-zinc-700/80 rounded-xl p-4">
-                    <label className="text-xs font-bold uppercase text-zinc-300 block mb-2">
+                  <div className="bg-[#2C281F] border border-[#373126] rounded-xl p-4">
+                    <label className="text-xs font-bold uppercase text-[#E3CB80] block mb-2">
                       Tesouro & Relíquias
                     </label>
                     <textarea
                       rows={4}
                       value={sheet.tesouro}
                       onChange={(e) => updateField('tesouro', e.target.value)}
-                      className="w-full p-3 text-xs bg-[#14151c] border border-zinc-800 rounded-lg text-zinc-200"
+                      className="w-full p-3 text-xs bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-lg text-[#E8E1D2] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -1515,9 +1516,9 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
           {activePage === 'page3' && (
             <div className="space-y-5">
               {/* Spellcasting Header Bar */}
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 bg-[#1d1f2a] border border-zinc-700/80 rounded-xl p-4">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 bg-[#2C281F] border border-[#373126] rounded-xl p-4">
                 <div>
-                  <span className="text-[10px] font-bold uppercase text-zinc-400 block mb-1">
+                  <span className="text-[10px] font-bold uppercase text-[#989080] block mb-1">
                     CLASSE DE CONJURADOR
                   </span>
                   <input
@@ -1525,18 +1526,18 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                     value={sheet.classeConjurador}
                     onChange={(e) => updateField('classeConjurador', e.target.value)}
                     placeholder="Ex: Mago, Clérigo, Bardo"
-                    className="w-full px-3 py-1.5 text-sm font-semibold bg-[#14151c] border border-zinc-800 rounded-lg text-white"
+                    className="w-full px-3 py-1.5 text-sm font-semibold bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-lg text-[#E8E1D2] placeholder-[#989080] focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <span className="text-[10px] font-bold uppercase text-zinc-400 block mb-1">
+                  <span className="text-[10px] font-bold uppercase text-[#989080] block mb-1">
                     HABILIDADE CHAVE
                   </span>
                   <select
                     value={sheet.habilidadeChaveConjuracao}
                     onChange={(e) => updateField('habilidadeChaveConjuracao', e.target.value as AbilityKey)}
-                    className="w-full px-3 py-1.5 text-sm font-semibold bg-[#14151c] border border-zinc-800 rounded-lg text-violet-300"
+                    className="w-full px-3 py-1.5 text-sm font-semibold bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-lg text-[#E3CB80] focus:outline-none"
                   >
                     {ABILITY_ORDER.map((ab) => (
                       <option key={ab} value={ab}>
@@ -1546,17 +1547,17 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                   </select>
                 </div>
 
-                <div className="text-center bg-[#14151c] border border-zinc-800 rounded-lg p-2">
-                  <span className="text-[10px] font-bold uppercase text-zinc-400 block">
+                <div className="text-center bg-[#100F0D] border border-[#373126] rounded-lg p-2">
+                  <span className="text-[10px] font-bold uppercase text-[#989080] block">
                     CD DO TR DE MAGIA
                   </span>
-                  <span className="text-xl font-bold font-mono text-amber-400 tabular-nums">
+                  <span className="text-xl font-bold font-mono text-[#E3CB80] tabular-nums">
                     {spellDC}
                   </span>
                 </div>
 
-                <div className="text-center bg-[#14151c] border border-zinc-800 rounded-lg p-2">
-                  <span className="text-[10px] font-bold uppercase text-zinc-400 block">
+                <div className="text-center bg-[#100F0D] border border-[#373126] rounded-lg p-2">
+                  <span className="text-[10px] font-bold uppercase text-[#989080] block">
                     BÔNUS DE ATAQUE DE MAGIA
                   </span>
                   <button
@@ -1570,7 +1571,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                         privadoMestre: rollPrivateDefault,
                       })
                     }
-                    className="text-xl font-bold font-mono text-violet-400 hover:text-white tabular-nums cursor-pointer"
+                    className="text-xl font-bold font-mono text-[#C4A657] hover:text-[#E3CB80] tabular-nums cursor-pointer"
                   >
                     {formatModifier(spellAtk)}
                   </button>
@@ -1580,19 +1581,19 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
               {/* Add Spell Form */}
               <form
                 onSubmit={handleAddSpell}
-                className="flex flex-wrap items-center gap-2 bg-[#1d1f2a] border border-zinc-800 rounded-xl p-3"
+                className="flex flex-wrap items-center gap-2 bg-[#2C281F] border border-[#373126] rounded-xl p-3"
               >
                 <input
                   type="text"
                   placeholder="Nome da Magia (ex: Onda do Trovão, Velocidade, Shield)"
                   value={newSpellName}
                   onChange={(e) => setNewSpellName(e.target.value)}
-                  className="flex-1 min-w-[200px] px-3 py-1.5 text-xs bg-[#14151c] border border-zinc-700 rounded-lg text-white"
+                  className="flex-1 min-w-[200px] px-3 py-1.5 text-xs bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-lg text-[#E8E1D2] placeholder-[#989080] focus:outline-none"
                 />
                 <select
                   value={newSpellLevel}
                   onChange={(e) => setNewSpellLevel(Number(e.target.value))}
-                  className="px-3 py-1.5 text-xs bg-[#14151c] border border-zinc-700 rounded-lg text-white"
+                  className="px-3 py-1.5 text-xs bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-lg text-[#E8E1D2] focus:outline-none"
                 >
                   <option value={0}>0 — Truque (Cantrip)</option>
                   {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((lvl) => (
@@ -1606,11 +1607,11 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                   placeholder="Dano opcional (ex: 3d6)"
                   value={newSpellDamage}
                   onChange={(e) => setNewSpellDamage(e.target.value)}
-                  className="w-36 px-3 py-1.5 text-xs font-mono bg-[#14151c] border border-zinc-700 rounded-lg text-white"
+                  className="w-36 px-3 py-1.5 text-xs font-mono bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-lg text-[#E8E1D2] placeholder-[#989080] focus:outline-none"
                 />
                 <button
                   type="submit"
-                  className="px-4 py-1.5 bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold rounded-lg cursor-pointer"
+                  className="px-4 py-1.5 bg-[#C4A657] hover:bg-[#E3CB80] text-[#100F0D] text-xs font-bold rounded-lg cursor-pointer"
                 >
                   + Adicionar Magia
                 </button>
@@ -1624,16 +1625,16 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                   return (
                     <div
                       key={lvl}
-                      className="bg-[#1d1f2a] border border-zinc-700/80 rounded-xl p-3.5 flex flex-col justify-between"
+                      className="bg-[#2C281F] border border-[#373126] rounded-xl p-3.5 flex flex-col justify-between"
                     >
                       <div>
-                        <div className="flex items-center justify-between border-b border-zinc-800 pb-2 mb-2.5">
-                          <span className="text-xs font-bold uppercase text-violet-300">
+                        <div className="flex items-center justify-between border-b border-[#373126] pb-2 mb-2.5">
+                          <span className="text-xs font-bold uppercase text-[#E3CB80]">
                             {lvl === 0 ? '0 · TRUQUES (CANTRIPS)' : `NÍVEL ${lvl} DE MAGIA`}
                           </span>
                           {lvl > 0 && (
-                            <div className="flex items-center gap-1.5 text-[11px] font-mono">
-                              <span className="text-zinc-400">Espaços:</span>
+                            <div className="flex items-center gap-1.5 text-[11px] font-mono text-[#989080]">
+                              <span>Espaços:</span>
                               <input
                                 type="number"
                                 min={0}
@@ -1645,7 +1646,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                                     [lvl]: { ...slots, usados: Number(e.target.value) || 0 },
                                   })
                                 }
-                                className="w-8 text-center bg-[#14151c] border border-zinc-700 rounded text-amber-300"
+                                className="w-8 text-center bg-[#100F0D] border border-[#373126] rounded text-[#E3CB80]"
                               />
                               <span>/</span>
                               <input
@@ -1659,7 +1660,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                                     [lvl]: { ...slots, total: Number(e.target.value) || 0 },
                                   })
                                 }
-                                className="w-8 text-center bg-[#14151c] border border-zinc-700 rounded text-white"
+                                className="w-8 text-center bg-[#100F0D] border border-[#373126] rounded text-[#E8E1D2]"
                               />
                             </div>
                           )}
@@ -1667,17 +1668,17 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
 
                         <div className="space-y-1.5">
                           {spellsAtLevel.length === 0 && (
-                            <p className="text-xs text-zinc-500 italic">Nenhuma magia registrada.</p>
+                            <p className="text-xs text-[#989080] italic">Nenhuma magia registrada.</p>
                           )}
                           {spellsAtLevel.map((sp) => (
                             <div
                               key={sp.id}
-                              className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#14151c] border border-zinc-800 text-xs"
+                              className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#100F0D] border border-[#373126] text-xs"
                             >
                               <div className="truncate">
-                                <span className="font-medium text-white">{sp.nome}</span>
+                                <span className="font-medium text-[#E8E1D2]">{sp.nome}</span>
                                 {sp.formulaDano && (
-                                  <span className="ml-2 font-mono text-rose-300">({sp.formulaDano})</span>
+                                  <span className="ml-2 font-mono text-[#843F3A]">({sp.formulaDano})</span>
                                 )}
                               </div>
                               <div className="flex items-center gap-1 shrink-0">
@@ -1695,7 +1696,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                                       detalhesTexto: `CD do TR ${spellDC} (${ABILITY_LABELS[sheet.habilidadeChaveConjuracao].sigla})`,
                                     })
                                   }
-                                  className="px-2 py-0.5 rounded bg-violet-600/30 hover:bg-violet-600 text-violet-200 hover:text-white text-[11px] cursor-pointer"
+                                  className="px-2 py-0.5 rounded bg-[#C4A657]/20 hover:bg-[#C4A657] text-[#E3CB80] hover:text-[#100F0D] border border-[#C4A657]/50 text-[11px] font-semibold cursor-pointer"
                                 >
                                   Conjurar
                                 </button>
@@ -1707,7 +1708,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                                       sheet.magias.filter((m) => m.id !== sp.id)
                                     )
                                   }
-                                  className="text-zinc-500 hover:text-rose-400"
+                                  className="text-[#989080] hover:text-[#843F3A] cursor-pointer"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
