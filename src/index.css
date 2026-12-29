@@ -101,13 +101,20 @@
 }
 
 /* Reduced motion mode (explicit setting or OS preference) */
-:root[data-reduced-motion="true"] *,
+:root[data-reduced-motion="true"] *:not(.blood-splatter-drip):not(.blood-streak-drip):not(.blood-vignette-flash),
 :root[data-reduced-motion="true"] *::before,
 :root[data-reduced-motion="true"] *::after {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
+}
+
+:root[data-reduced-motion="true"] .blood-splatter-drip,
+:root[data-reduced-motion="true"] .blood-streak-drip,
+:root[data-reduced-motion="true"] .blood-vignette-flash {
+  animation: none !important;
+  opacity: 0.82 !important;
 }
 
 /* Custom medieval scrollbar inside external shell */
@@ -343,6 +350,7 @@
   .rollportal-candle-glow,
   .rollportal-progress-sheen,
   .target-line-mask-reveal,
+  .target-line-dots-march,
   .target-line-dot-travel,
   .target-line-ring-pulse,
   .blood-splatter-drip,
@@ -356,5 +364,10 @@
   }
   .target-line-dot-travel {
     opacity: 0;
+  }
+  .blood-splatter-drip,
+  .blood-streak-drip,
+  .blood-vignette-flash {
+    opacity: 0.82;
   }
 }

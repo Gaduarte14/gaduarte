@@ -194,18 +194,29 @@ export function resolveTargetLineEndpoints(
   };
 }
 
+const normName = (s: string): string =>
+  (s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+
 export interface BloodOverlayGateInput {
-  alert: Pick<BloodDamageAlertEvent, 'targetTokenId' | 'targetFichaId' | 'totalDamage'>;
-  targetToken?: Pick<MapToken, 'id' | 'fichaId'> | null;
-  targetSheet?: Pick<CharacterSheet, 'id' | 'ocupadoPorSessionId'> | null;
+  alert: Pick<BloodDamageAlertEvent, 'targetTokenId' | 'targetFichaId' | 'targetName' | 'totalDamage'>;
+  targetToken?: Pick<MapToken, 'id' | 'fichaId' | 'nome'> | null;
+  targetSheet?: Pick<CharacterSheet, 'id' | 'nomePersonagem' | 'ocupadoPorSessionId' | 'ehMestreOculto'> | null;
   viewerSessionId: string;
   viewerRole: 'mestre' | 'jogador';
   activePlayingSheetId?: string | null;
+  activePlayingSheetName?: string | null;
   onlinePlayerCount: number;
+  otherOnlineClaimedSheetIds?: string[];
 }
 
 /**
- * Garante que o sangue pingando apareça SOMENTE na tela do jogador dono do token atingido.
+ * Garante que o sangue pingando apareça SOMENTE na tela do jogador dono do token atingido
+ * (ou na tela do Mestre quando testando sozinho um personagem não oculto, sem vazar para NPCs nem quando outro jogador controla o token).
  */
 export function shouldShowBloodOverlayForViewer({
   alert,
@@ -214,28 +225,56 @@ export function shouldShowBloodOverlayForViewer({
   viewerSessionId,
   viewerRole,
   activePlayingSheetId,
+  activePlayingSheetName,
   onlinePlayerCount,
+  otherOnlineClaimedSheetIds = [],
 }: BloodOverlayGateInput): boolean {
   if (!alert || alert.totalDamage <= 0) return false;
   const fichaId = alert.targetFichaId || targetToken?.fichaId || targetSheet?.id;
 
-  // Regra estrita quando a ficha está ocupada por uma sessão específica: somente aquela sessão vê o sangue.
-  if (targetSheet?.ocupadoPorSessionId) {
-    return Boolean(viewerSessionId && viewerSessionId === targetSheet.ocupadoPorSessionId);
-  }
+  const isClaimedByViewer = Boolean(
+    targetSheet?.ocupadoPorSessionId &&
+      viewerSessionId &&
+      targetSheet.ocupadoPorSessionId === viewerSessionId
+  );
 
-  // Jogador sem vínculo explícito por sessão: só vê se estiver controlando exatamente a ficha do token atingido.
+  const isClaimedByAnotherOnlinePlayer = Boolean(
+    (fichaId && otherOnlineClaimedSheetIds.includes(fichaId)) ||
+      (onlinePlayerCount > 1 &&
+        targetSheet?.ocupadoPorSessionId &&
+        viewerSessionId &&
+        targetSheet.ocupadoPorSessionId !== viewerSessionId)
+  );
+
+  const targetDisplayName = alert.targetName || targetToken?.nome || targetSheet?.nomePersonagem || '';
+  const matchesActiveSheet = Boolean(
+    (activePlayingSheetId && fichaId && activePlayingSheetId === fichaId) ||
+      (!fichaId &&
+        activePlayingSheetName &&
+        targetDisplayName &&
+        normName(activePlayingSheetName) === normName(targetDisplayName))
+  );
+
+  // Jogador: vê sangue se a ficha estiver ocupada por sua sessão OU se estiver controlando exatamente essa ficha/token.
   if (viewerRole === 'jogador') {
-    return Boolean(activePlayingSheetId && fichaId && activePlayingSheetId === fichaId);
+    return isClaimedByViewer || matchesActiveSheet;
   }
 
-  // Mestre: nunca vê em NPCs/tokens sem dono nem quando há outros jogadores online.
-  // Permite pré-visualização apenas em teste solo (<= 1 jogador online) com a própria ficha ativa.
-  if (onlinePlayerCount <= 1 && activePlayingSheetId && fichaId && activePlayingSheetId === fichaId) {
-    return true;
+  // Mestre: NUNCA vê na própria tela quando o token pertence a outro jogador online.
+  if (isClaimedByAnotherOnlinePlayer) {
+    return false;
   }
 
-  return false;
+  // Mestre testando sozinho (sem outros jogadores na sala): permite ver o efeito ao atingir fichas de personagem (não ocultas),
+  // mas nunca em NPCs/monstros sem ficha ou ocultos do mestre.
+  if (onlinePlayerCount <= 1) {
+    if (matchesActiveSheet) return true;
+    if (targetSheet && !targetSheet.ehMestreOculto) return true;
+    return false;
+  }
+
+  // Com vários jogadores online: Mestre só vê se estiver controlando diretamente essa ficha desocupada.
+  return matchesActiveSheet;
 }
 
 export function upsertActiveTargetLine(

@@ -491,4 +491,5 @@ export interface CampaignState {
   faixasMusica: MusicTrack[];
   jogadoresConectados: ConnectedPlayer[];
   linhasAlvoAtivas?: ActiveDamageTargetLine[];
+  ultimoAlertaSangue?: BloodDamageAlertEvent | null;
 }

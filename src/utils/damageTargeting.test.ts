@@ -109,6 +109,7 @@ describe('damageTargeting', () => {
     const alert = {
       targetTokenId: 'tok-elara',
       targetFichaId: 'ficha-elara',
+      targetName: 'Elara Sombralua',
       totalDamage: 9,
     };
 
@@ -116,9 +117,31 @@ describe('damageTargeting', () => {
     assert.equal(
       shouldShowBloodOverlayForViewer({
         alert,
-        targetToken: { id: 'tok-elara', fichaId: 'ficha-elara' },
-        targetSheet: { id: 'ficha-elara', ocupadoPorSessionId: 'sess-p1' },
+        targetToken: { id: 'tok-elara', fichaId: 'ficha-elara', nome: 'Elara Sombralua' },
+        targetSheet: {
+          id: 'ficha-elara',
+          nomePersonagem: 'Elara Sombralua',
+          ocupadoPorSessionId: 'sess-p1',
+        },
         viewerSessionId: 'sess-p1',
+        viewerRole: 'jogador',
+        activePlayingSheetId: 'ficha-elara',
+        onlinePlayerCount: 3,
+      }),
+      true
+    );
+
+    // Player refreshed tab (new sessionId) but still actively controlling ficha-elara: MUST still see blood!
+    assert.equal(
+      shouldShowBloodOverlayForViewer({
+        alert,
+        targetToken: { id: 'tok-elara', fichaId: 'ficha-elara', nome: 'Elara Sombralua' },
+        targetSheet: {
+          id: 'ficha-elara',
+          nomePersonagem: 'Elara Sombralua',
+          ocupadoPorSessionId: 'sess-old-tab',
+        },
+        viewerSessionId: 'sess-new-tab',
         viewerRole: 'jogador',
         activePlayingSheetId: 'ficha-elara',
         onlinePlayerCount: 3,
@@ -130,8 +153,12 @@ describe('damageTargeting', () => {
     assert.equal(
       shouldShowBloodOverlayForViewer({
         alert,
-        targetToken: { id: 'tok-elara', fichaId: 'ficha-elara' },
-        targetSheet: { id: 'ficha-elara', ocupadoPorSessionId: 'sess-p1' },
+        targetToken: { id: 'tok-elara', fichaId: 'ficha-elara', nome: 'Elara Sombralua' },
+        targetSheet: {
+          id: 'ficha-elara',
+          nomePersonagem: 'Elara Sombralua',
+          ocupadoPorSessionId: 'sess-p1',
+        },
         viewerSessionId: 'sess-gm',
         viewerRole: 'mestre',
         activePlayingSheetId: 'ficha-elara',
@@ -142,8 +169,12 @@ describe('damageTargeting', () => {
     assert.equal(
       shouldShowBloodOverlayForViewer({
         alert,
-        targetToken: { id: 'tok-elara', fichaId: 'ficha-elara' },
-        targetSheet: { id: 'ficha-elara', ocupadoPorSessionId: 'sess-p1' },
+        targetToken: { id: 'tok-elara', fichaId: 'ficha-elara', nome: 'Elara Sombralua' },
+        targetSheet: {
+          id: 'ficha-elara',
+          nomePersonagem: 'Elara Sombralua',
+          ocupadoPorSessionId: 'sess-p1',
+        },
         viewerSessionId: 'sess-p2',
         viewerRole: 'jogador',
         activePlayingSheetId: 'ficha-thorin',
@@ -152,11 +183,26 @@ describe('damageTargeting', () => {
       false
     );
 
-    // Unclaimed NPC: GM never sees blood even solo
+    // Another player online actively holding ficha-elara via presence (even without lock): GM MUST NOT see blood
     assert.equal(
       shouldShowBloodOverlayForViewer({
-        alert: { targetTokenId: 'tok-goblin', totalDamage: 12 },
-        targetToken: { id: 'tok-goblin' },
+        alert,
+        targetToken: { id: 'tok-elara', fichaId: 'ficha-elara', nome: 'Elara Sombralua' },
+        targetSheet: { id: 'ficha-elara', nomePersonagem: 'Elara Sombralua' },
+        viewerSessionId: 'sess-gm',
+        viewerRole: 'mestre',
+        activePlayingSheetId: 'ficha-elara',
+        onlinePlayerCount: 2,
+        otherOnlineClaimedSheetIds: ['ficha-elara'],
+      }),
+      false
+    );
+
+    // Unclaimed sheetless NPC: GM never sees blood even solo
+    assert.equal(
+      shouldShowBloodOverlayForViewer({
+        alert: { targetTokenId: 'tok-goblin', targetName: 'Goblin', totalDamage: 12 },
+        targetToken: { id: 'tok-goblin', nome: 'Goblin' },
         targetSheet: null,
         viewerSessionId: 'sess-gm',
         viewerRole: 'mestre',
@@ -166,12 +212,55 @@ describe('damageTargeting', () => {
       false
     );
 
-    // Solo GM testing own unclaimed sheet: allowed
+    // Hidden GM monster sheet: never shows blood even solo
+    assert.equal(
+      shouldShowBloodOverlayForViewer({
+        alert: {
+          targetTokenId: 'tok-boss',
+          targetFichaId: 'ficha-boss',
+          targetName: 'Lich',
+          totalDamage: 15,
+        },
+        targetToken: { id: 'tok-boss', fichaId: 'ficha-boss', nome: 'Lich' },
+        targetSheet: { id: 'ficha-boss', nomePersonagem: 'Lich', ehMestreOculto: true },
+        viewerSessionId: 'sess-gm',
+        viewerRole: 'mestre',
+        activePlayingSheetId: 'ficha-elara',
+        onlinePlayerCount: 1,
+      }),
+      false
+    );
+
+    // Solo GM testing when a visible sheet has a stale ocupadoPorSessionId from a past offline session: allowed
     assert.equal(
       shouldShowBloodOverlayForViewer({
         alert,
-        targetToken: { id: 'tok-elara', fichaId: 'ficha-elara' },
-        targetSheet: { id: 'ficha-elara' },
+        targetToken: { id: 'tok-elara', fichaId: 'ficha-elara', nome: 'Elara Sombralua' },
+        targetSheet: {
+          id: 'ficha-elara',
+          nomePersonagem: 'Elara Sombralua',
+          ocupadoPorSessionId: 'sess-offline-yesterday',
+          ehMestreOculto: false,
+        },
+        viewerSessionId: 'sess-gm',
+        viewerRole: 'mestre',
+        activePlayingSheetId: 'ficha-thorin',
+        onlinePlayerCount: 1,
+      }),
+      true
+    );
+
+    // Solo GM testing on a visible character sheet (even if dropdown had another sheet): allowed
+    assert.equal(
+      shouldShowBloodOverlayForViewer({
+        alert: {
+          targetTokenId: 'tok-thorin',
+          targetFichaId: 'ficha-thorin',
+          targetName: 'Thorin',
+          totalDamage: 7,
+        },
+        targetToken: { id: 'tok-thorin', fichaId: 'ficha-thorin', nome: 'Thorin' },
+        targetSheet: { id: 'ficha-thorin', nomePersonagem: 'Thorin', ehMestreOculto: false },
         viewerSessionId: 'sess-gm',
         viewerRole: 'mestre',
         activePlayingSheetId: 'ficha-elara',
@@ -180,12 +269,31 @@ describe('damageTargeting', () => {
       true
     );
 
+    // Unlinked token whose name matches the player's active sheet: player sees blood
+    assert.equal(
+      shouldShowBloodOverlayForViewer({
+        alert: { targetTokenId: 'tok-img-elara', targetName: 'Elara Sombralua', totalDamage: 5 },
+        targetToken: { id: 'tok-img-elara', nome: 'Elara Sombralua' },
+        targetSheet: null,
+        viewerSessionId: 'sess-p1',
+        viewerRole: 'jogador',
+        activePlayingSheetId: 'ficha-elara',
+        activePlayingSheetName: 'Elara Sombralua',
+        onlinePlayerCount: 2,
+      }),
+      true
+    );
+
     // Zero damage never triggers blood
     assert.equal(
       shouldShowBloodOverlayForViewer({
         alert: { ...alert, totalDamage: 0 },
-        targetToken: { id: 'tok-elara', fichaId: 'ficha-elara' },
-        targetSheet: { id: 'ficha-elara', ocupadoPorSessionId: 'sess-p1' },
+        targetToken: { id: 'tok-elara', fichaId: 'ficha-elara', nome: 'Elara Sombralua' },
+        targetSheet: {
+          id: 'ficha-elara',
+          nomePersonagem: 'Elara Sombralua',
+          ocupadoPorSessionId: 'sess-p1',
+        },
         viewerSessionId: 'sess-p1',
         viewerRole: 'jogador',
         activePlayingSheetId: 'ficha-elara',

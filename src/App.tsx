@@ -340,7 +340,13 @@ export default function App() {
     targetTokenId: string | null;
     lineId: string;
   } | null>(null);
+  const damagePanelStateRef = useRef(damagePanelState);
+  damagePanelStateRef.current = damagePanelState;
   const [activeBloodAlert, setActiveBloodAlert] = useState<BloodDamageAlertEvent | null>(null);
+  const seenBloodAlertIdsRef = useRef<Set<string>>(new Set());
+  const handleBloodOverlayDone = useCallback(() => {
+    setActiveBloodAlert(null);
+  }, []);
 
   // Bottom Owlbear Dock States
   const [activeDockCategory, setActiveDockCategory] = useState<DockCategory | null>(null);
@@ -402,6 +408,20 @@ export default function App() {
     () => buildSheetAvailabilityList(campaign.fichas, sessionId),
     [campaign.fichas, sessionId]
   );
+
+  // Keep activePlayingSheetId synchronized whenever a cloud campaign loads with different character sheets
+  useEffect(() => {
+    if (!campaign.fichas.length) return;
+    if (campaign.fichas.some((f) => f.id === activePlayingSheetId)) return;
+    const ownedByMe = campaign.fichas.find((f) => f.ocupadoPorSessionId === sessionId);
+    const fallbackSheet =
+      ownedByMe ||
+      campaign.fichas.find((f) => !f.ehMestreOculto) ||
+      campaign.fichas[0];
+    if (fallbackSheet) {
+      setActivePlayingSheetId(fallbackSheet.id);
+    }
+  }, [campaign.fichas, activePlayingSheetId, sessionId]);
 
   const activeScene: MapScene =
     campaign.cenas.find((c) => c.id === campaign.cenaAtivaId) || campaign.cenas[0];
@@ -648,6 +668,7 @@ export default function App() {
   const campaignRef = latestCampaignRef;
   const activePlayingSheetIdRef = useRef<string | null>(activePlayingSheetId);
   const onlinePlayerCountRef = useRef<number>(onlinePlayersInRoom.length);
+  const onlinePlayersRef = useRef<OnlinePlayerPresence[]>(onlinePlayersInRoom);
 
   activeRoomCodeRef.current = campaign.codigoSala;
   activeSceneIdRef.current = activeScene.id;
@@ -657,6 +678,7 @@ export default function App() {
   latestCampaignRef.current = campaign;
   activePlayingSheetIdRef.current = activePlayingSheetId;
   onlinePlayerCountRef.current = onlinePlayersInRoom.length;
+  onlinePlayersRef.current = onlinePlayersInRoom;
 
   const localTokenCommitsRef = useRef<
     Record<
@@ -847,6 +869,18 @@ export default function App() {
               ? hydratedCampaign.logsCombate
               : prev.logsCombate,
         }));
+
+        if (hydratedCampaign.ultimoAlertaSangue) {
+          const incomingAlert = hydratedCampaign.ultimoAlertaSangue;
+          if (wasInitialHydration && Date.now() - incomingAlert.ts > 8000) {
+            seenBloodAlertIdsRef.current.add(incomingAlert.id);
+          } else {
+            maybeTriggerLocalBloodOverlay(incomingAlert, {
+              ...hydratedCampaign,
+              fichas: nextFichas,
+            });
+          }
+        }
 
         // Fetch any externalized map/token images in parallel and hydrate seamlessly once downloaded
         if (missingIds.length > 0) {
@@ -1047,40 +1081,73 @@ export default function App() {
     []
   );
 
-  const maybeTriggerLocalBloodOverlay = useCallback((alert: BloodDamageAlertEvent) => {
-    const snap = campaignRef.current;
-    const scene = snap.cenas.find((c) => c.id === alert.sceneId) || snap.cenas[0];
-    const targetToken = scene?.tokens.find((t) => t.id === alert.targetTokenId) || null;
-    const fichaId = alert.targetFichaId || targetToken?.fichaId;
-    const targetSheet = fichaId ? snap.fichas.find((f) => f.id === fichaId) || null : null;
+  const maybeTriggerLocalBloodOverlay = useCallback(
+    (alert: BloodDamageAlertEvent, overrideCampaign?: CampaignState) => {
+      if (!alert?.id || alert.totalDamage <= 0) return;
+      if (Date.now() - alert.ts > 15000) return;
+      if (seenBloodAlertIdsRef.current.has(alert.id)) return;
+      seenBloodAlertIdsRef.current.add(alert.id);
+      if (seenBloodAlertIdsRef.current.size > 60) {
+        const recent = Array.from(seenBloodAlertIdsRef.current).slice(-30);
+        seenBloodAlertIdsRef.current = new Set(recent);
+      }
 
-    if (
-      shouldShowBloodOverlayForViewer({
-        alert,
-        targetToken,
-        targetSheet,
-        viewerSessionId: sessionIdRef.current,
-        viewerRole: userRoleRef.current,
-        activePlayingSheetId: activePlayingSheetIdRef.current,
-        onlinePlayerCount: onlinePlayerCountRef.current,
-      })
-    ) {
-      setActiveBloodAlert(alert);
-    }
-  }, []);
+      const normalizeName = (value?: string | null) =>
+        (value || '')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/\s+/g, ' ')
+          .trim();
+
+      const snap = overrideCampaign || campaignRef.current;
+      const scene = snap.cenas.find((c) => c.id === alert.sceneId) || snap.cenas[0];
+      const targetToken = scene?.tokens.find((t) => t.id === alert.targetTokenId) || null;
+      const fichaId = alert.targetFichaId || targetToken?.fichaId;
+      const targetNameNorm = normalizeName(alert.targetName || targetToken?.nome);
+      const targetSheet =
+        (fichaId ? snap.fichas.find((f) => f.id === fichaId) || null : null) ||
+        (targetNameNorm
+          ? snap.fichas.find(
+              (f) => !f.ehMestreOculto && normalizeName(f.nomePersonagem) === targetNameNorm
+            ) || null
+          : null);
+
+      const activeSheet = snap.fichas.find((f) => f.id === activePlayingSheetIdRef.current) || null;
+      const otherOnlineClaimedSheetIds = onlinePlayersRef.current
+        .filter((p) => p.sessionId !== sessionIdRef.current && Boolean(p.fichaAtivaId))
+        .map((p) => p.fichaAtivaId as string);
+
+      if (
+        shouldShowBloodOverlayForViewer({
+          alert,
+          targetToken,
+          targetSheet,
+          viewerSessionId: sessionIdRef.current,
+          viewerRole: userRoleRef.current,
+          activePlayingSheetId: activePlayingSheetIdRef.current,
+          activePlayingSheetName: activeSheet?.nomePersonagem || null,
+          onlinePlayerCount: onlinePlayerCountRef.current,
+          otherOnlineClaimedSheetIds,
+        })
+      ) {
+        setActiveBloodAlert(alert);
+      }
+    },
+    []
+  );
 
   const handleCloseDamagePanel = useCallback(() => {
-    setDamagePanelState((prev) => {
-      if (prev?.lineId) {
-        const filter = { lineId: prev.lineId, ownerSessionId: sessionIdRef.current };
-        setCampaign((curr) => ({
-          ...curr,
-          linhasAlvoAtivas: removeActiveTargetLines(curr.linhasAlvoAtivas, filter),
-        }));
-        broadcastDamageTargetClear(filter);
-      }
-      return null;
-    });
+    const prev = damagePanelStateRef.current;
+    if (prev?.lineId) {
+      const filter = { lineId: prev.lineId, ownerSessionId: sessionIdRef.current };
+      commitCampaignState((curr) => ({
+        ...curr,
+        linhasAlvoAtivas: removeActiveTargetLines(curr.linhasAlvoAtivas, filter),
+      }));
+      broadcastDamageTargetClear(filter);
+    }
+    setDamagePanelState(null);
   }, [broadcastDamageTargetClear]);
 
   const publishActiveDamagePair = useCallback(
@@ -1091,7 +1158,7 @@ export default function App() {
       if (!activeSc) return;
       if (!attackerTokenId || !targetTokenId || attackerTokenId === targetTokenId) {
         const filter = { lineId, ownerSessionId: sessionIdRef.current };
-        setCampaign((curr) => ({
+        commitCampaignState((curr) => ({
           ...curr,
           linhasAlvoAtivas: removeActiveTargetLines(curr.linhasAlvoAtivas, filter),
         }));
@@ -1108,7 +1175,7 @@ export default function App() {
         color: '#C43E37',
         createdAt: Date.now(),
       };
-      setCampaign((curr) => ({
+      commitCampaignState((curr) => ({
         ...curr,
         linhasAlvoAtivas: upsertActiveTargetLine(curr.linhasAlvoAtivas, line),
       }));
@@ -1484,6 +1551,9 @@ export default function App() {
               ? preserveRecentLocalTokens(hydratedCampaign.cenas)
               : prev.cenas,
           }));
+          if (hydratedCampaign.ultimoAlertaSangue) {
+            maybeTriggerLocalBloodOverlay(hydratedCampaign.ultimoAlertaSangue, hydratedCampaign);
+          }
           window.setTimeout(() => {
             isRemoteUpdateRef.current = false;
             isFirestoreCampaignSnapshotRef.current = false;
@@ -1587,6 +1657,9 @@ export default function App() {
                   mestreSessionId: hydratedCampaign.mestreSessionId ?? prev.mestreSessionId,
                   mestreNome: hydratedCampaign.mestreNome ?? prev.mestreNome,
                 }));
+                if (msg.type === 'campaign:state' && hydratedCampaign.ultimoAlertaSangue) {
+                  maybeTriggerLocalBloodOverlay(hydratedCampaign.ultimoAlertaSangue, hydratedCampaign);
+                }
                 window.setTimeout(() => {
                   isRemoteUpdateRef.current = false;
                   isFirestoreCampaignSnapshotRef.current = false;
@@ -2280,9 +2353,24 @@ export default function App() {
       return { ok: false, error: breakdown.error };
     }
 
-    const targetSheet = targetToken.fichaId
-      ? campaign.fichas.find((f) => f.id === targetToken.fichaId) || null
-      : null;
+    const normalizeName = (value?: string | null) =>
+      (value || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const targetTokenNameNorm = normalizeName(targetToken.nome);
+    const targetSheet =
+      (targetToken.fichaId
+        ? campaign.fichas.find((f) => f.id === targetToken.fichaId) || null
+        : null) ||
+      (targetTokenNameNorm
+        ? campaign.fichas.find(
+            (f) => !f.ehMestreOculto && normalizeName(f.nomePersonagem) === targetTokenNameNorm
+          ) || null
+        : null);
 
     const adapter: SheetHpAdapter = {
       id: targetSheet?.id,
@@ -2316,6 +2404,21 @@ export default function App() {
     });
 
     const lineFilter = { lineId: damagePanelState.lineId, ownerSessionId: sessionIdRef.current };
+    const now = Date.now();
+    const bloodAlert: BloodDamageAlertEvent | null =
+      breakdown.totalFinal > 0
+        ? {
+            id: `blood-${now}-${Math.random().toString(36).slice(2, 6)}`,
+            roomCode: activeRoomCodeRef.current,
+            sceneId: activeScene.id,
+            targetTokenId: targetToken.id,
+            targetFichaId: targetSheet?.id,
+            targetName: adapter.name,
+            totalDamage: breakdown.totalFinal,
+            breakdownSummary,
+            ts: now,
+          }
+        : null;
 
     commitCampaignState((prev) => {
       const nextFichas = targetSheet
@@ -2325,7 +2428,7 @@ export default function App() {
                   ...f,
                   pvAtual: adapter.pv,
                   pvTemporario: adapter.pvTemp,
-                  atualizadoEm: Date.now(),
+                  atualizadoEm: now,
                 }
               : f
           )
@@ -2354,12 +2457,12 @@ export default function App() {
         cenas: nextCenas,
         iniciativa: { ...prev.iniciativa, participantes: nextParticipantes },
         linhasAlvoAtivas: removeActiveTargetLines(prev.linhasAlvoAtivas, lineFilter),
+        ...(bloodAlert ? { ultimoAlertaSangue: bloodAlert } : {}),
       };
     });
 
     broadcastDamageTargetClear(lineFilter);
 
-    const now = Date.now();
     const attackerTok = damagePanelState.attackerTokenId
       ? activeScene.tokens.find((t) => t.id === damagePanelState.attackerTokenId) || null
       : null;
@@ -2446,18 +2549,7 @@ export default function App() {
     };
     pushRoll(logEntry);
 
-    if (breakdown.totalFinal > 0) {
-      const bloodAlert: BloodDamageAlertEvent = {
-        id: `blood-${now}-${Math.random().toString(36).slice(2, 6)}`,
-        roomCode: activeRoomCodeRef.current,
-        sceneId: activeScene.id,
-        targetTokenId: targetToken.id,
-        targetFichaId: targetSheet?.id,
-        targetName: adapter.name,
-        totalDamage: breakdown.totalFinal,
-        breakdownSummary,
-        ts: now,
-      };
+    if (bloodAlert) {
       maybeTriggerLocalBloodOverlay(bloodAlert);
       const roomCode = activeRoomCodeRef.current;
       if (bcRef.current) {
@@ -4110,7 +4202,7 @@ export default function App() {
       {/* Dripping Blood Overlay — rendered strictly only on the damaged token owner's screen */}
       <BloodDamageOverlay
         alert={activeBloodAlert}
-        onDone={() => setActiveBloodAlert(null)}
+        onDone={handleBloodOverlayDone}
       />
     </div>
   );

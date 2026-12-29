@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import type { BloodDamageAlertEvent } from '../types/vtt.ts';
 
 interface BloodDamageOverlayProps {
@@ -20,13 +20,16 @@ const ORGANIC_DRIPS = [
 ];
 
 export const BloodDamageOverlay: React.FC<BloodDamageOverlayProps> = ({ alert, onDone }) => {
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
+
   useEffect(() => {
-    if (!alert) return;
+    if (!alert?.id) return;
     const timer = window.setTimeout(() => {
-      onDone();
+      onDoneRef.current();
     }, 3250);
     return () => window.clearTimeout(timer);
-  }, [alert, onDone]);
+  }, [alert?.id]);
 
   if (!alert) return null;
 
