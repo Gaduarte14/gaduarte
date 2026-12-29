@@ -221,6 +221,75 @@ async function startServer() {
             }
             break;
           }
+          case 'damage:target_line': {
+            const line = msg.payload;
+            const info = clientSessions.get(ws);
+            const roomCode = String(
+              msg.roomCode || info?.roomCode || INITIAL_CAMPAIGN_STATE.codigoSala
+            ).toUpperCase();
+            if (line && line.id && line.attackerTokenId && line.targetTokenId) {
+              const roomState = roomStates.get(roomCode);
+              if (roomState) {
+                const prevLines = Array.isArray(roomState.linhasAlvoAtivas)
+                  ? roomState.linhasAlvoAtivas
+                  : [];
+                roomState.linhasAlvoAtivas = [
+                  ...prevLines.filter(
+                    (l) => l.id !== line.id && l.ownerSessionId !== line.ownerSessionId
+                  ),
+                  line,
+                ];
+              }
+              broadcastToRoom(
+                roomCode,
+                { type: 'damage:target_line', roomCode, payload: line },
+                ws
+              );
+            }
+            break;
+          }
+          case 'damage:target_clear': {
+            const filter = msg.payload || {};
+            const info = clientSessions.get(ws);
+            const roomCode = String(
+              msg.roomCode || info?.roomCode || INITIAL_CAMPAIGN_STATE.codigoSala
+            ).toUpperCase();
+            const roomState = roomStates.get(roomCode);
+            if (roomState && Array.isArray(roomState.linhasAlvoAtivas)) {
+              roomState.linhasAlvoAtivas = roomState.linhasAlvoAtivas.filter((l) => {
+                if (filter.lineId && l.id === filter.lineId) return false;
+                if (filter.ownerSessionId && l.ownerSessionId === filter.ownerSessionId) return false;
+                if (
+                  filter.tokenId &&
+                  (l.attackerTokenId === filter.tokenId || l.targetTokenId === filter.tokenId)
+                ) {
+                  return false;
+                }
+                return true;
+              });
+            }
+            broadcastToRoom(
+              roomCode,
+              { type: 'damage:target_clear', roomCode, payload: filter },
+              ws
+            );
+            break;
+          }
+          case 'damage:blood_alert': {
+            const alert = msg.payload;
+            const info = clientSessions.get(ws);
+            const roomCode = String(
+              msg.roomCode || info?.roomCode || INITIAL_CAMPAIGN_STATE.codigoSala
+            ).toUpperCase();
+            if (alert && alert.targetTokenId && typeof alert.totalDamage === 'number') {
+              broadcastToRoom(
+                roomCode,
+                { type: 'damage:blood_alert', roomCode, payload: alert },
+                ws
+              );
+            }
+            break;
+          }
           case 'token:move': {
             const { sceneId, tokenId, x, y, memoriaExplorada } = msg.payload || {};
             const info = clientSessions.get(ws);

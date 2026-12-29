@@ -84,12 +84,50 @@ export const DEFAULT_SHEETS: CharacterSheet[] = [
   {
     id: 'char-elara',
     nomePersonagem: 'Elara Sombralua',
-    classeNivel: 'Mago 8',
+    classeNivel: 'Mago',
     subclasse: 'Escola de Evocação',
     sobreClasse:
       'Mago (8º Nível) — Conjurador Arcano (INT), Recuperação Arcana (4 níveis/dia em descanso curto), Conjuração Ritual.',
     sobreSubclasse:
       'Tradição Arcana: Escola de Evocação — Esculpir Magias (protege aliados em magias de área) e Truque Potente (metade do dano mesmo em sucesso no TR).',
+    tracoEspecie:
+      'Visão no Escuro (18m) · Ancestral Feérico (vantagem contra enfeitiçado e imune a sono mágico) · Transe (4h) · Truque de Alto Elfo.',
+    habilidadesClasse: [
+      {
+        id: 'hc-elara-1',
+        nome: 'Recuperação Arcana',
+        descricao:
+          'Uma vez por dia, ao terminar um descanso curto, você pode recuperar espaços de magia gastos cuja soma dos círculos seja igual ou inferior à metade do seu nível de mago (arredondado para cima, nenhum acima do 5º círculo).',
+      },
+      {
+        id: 'hc-elara-2',
+        nome: 'Conjuração Ritual',
+        descricao:
+          'Você pode conjurar uma magia de mago como ritual se ela possuir o descritor ritual e estiver no seu grimório, sem gastar espaço de magia.',
+      },
+    ],
+    habilidadesSubclasse: [
+      {
+        id: 'hs-elara-1',
+        nome: 'Esculpir Magias',
+        descricao:
+          'Ao conjurar uma magia de evocação que afeta outras criaturas que você pode ver, escolha um número delas igual a 1 + círculo da magia. Elas passam automaticamente na salvaguarda e não sofrem dano se normalmente sofreriam metade.',
+      },
+      {
+        id: 'hs-elara-2',
+        nome: 'Truque Potente',
+        descricao:
+          'Quando uma criatura é bem-sucedida em uma salvaguarda contra um truque seu, ela ainda sofre metade do dano do truque (mas sem efeitos adicionais).',
+      },
+    ],
+    talentos: [
+      {
+        id: 'tal-elara-1',
+        nome: 'Conjurador de Guerra',
+        descricao:
+          'Vantagem em salvaguardas de Constituição para manter concentração em magias, componentes somáticos com mãos ocupadas e possibilidade de conjurar uma magia como ataque de oportunidade.',
+      },
+    ],
     nivel: 8,
     antecedente: 'Sábia de Silverymoon',
     nomeJogador: 'Phap La',
@@ -201,7 +239,7 @@ export const DEFAULT_SHEETS: CharacterSheet[] = [
       { id: 'inv-3', nome: 'Poção de Cura Maior (4d4+4)', quantidade: 2, peso: '0,5 kg', equipado: false },
       { id: 'inv-4', nome: 'Pérola do Poder', quantidade: 1, peso: '0,1 kg', equipado: true },
     ],
-    idiomasProficiencias: 'Comum, Élfico, Dracônico, Silvestre, Primordial · Armas: Adagas, Dardos, Bordões, Bestas Leves',
+    idiomasProficiencias: 'Comum, Élfico, Dracônico, Silvestre, Primordial',
     caracteristicasHabilidades: 'Visão no Escuro (18m) · Ancestral Feérico · Recuperação Arcana (4 níveis/dia) · Esculpir Magias (Evocação)',
     tracosPersonalidade: 'Falo pausadamente e anoto cada inscrição rúnica que encontro nas masmorras.',
     ideais: 'Conhecimento. O saber ancestral deve ser preservado e compartilhado com sabedoria.',
@@ -233,11 +271,45 @@ export const DEFAULT_SHEETS: CharacterSheet[] = [
       9: { total: 0, usados: 0 },
     },
     magias: [
-      { id: 'sp-0-1', nome: 'Raio de Fogo', nivel: 0, preparada: true, formulaDano: '2d10', alcance: '36m', escola: 'Evocação' },
-      { id: 'sp-0-2', nome: 'Mãos Mágicas', nivel: 0, preparada: true, alcance: '9m', escola: 'Conjuração' },
-      { id: 'sp-1-1', nome: 'Onda do Trovão', nivel: 1, preparada: true, formulaDano: '2d8', alcance: '4,5m', escola: 'Evocação' },
+      {
+        id: 'sp-0-1',
+        nome: 'Raio de Fogo',
+        nivel: 0,
+        preparada: true,
+        formulaDano: '2d10',
+        alcance: '36m',
+        escola: 'Evocação',
+        descricao: 'Você arremessa um dardo de fogo em uma criatura ou objeto ao alcance. Faça um ataque mágico à distância; em acerto, causa 2d10 de dano de fogo (incendeia objetos inflamáveis não vestidos).',
+      },
+      {
+        id: 'sp-0-2',
+        nome: 'Mãos Mágicas',
+        nivel: 0,
+        preparada: true,
+        alcance: '9m',
+        escola: 'Conjuração',
+        descricao: 'Uma mão espectral flutuante aparece em um ponto ao alcance por 1 minuto. Pode manipular objetos, abrir portas destrancadas ou carregar até 4,5 kg.',
+      },
+      {
+        id: 'sp-1-1',
+        nome: 'Onda do Trovão',
+        nivel: 1,
+        preparada: true,
+        formulaDano: '2d8',
+        alcance: '4,5m',
+        escola: 'Evocação',
+        descricao: 'Uma onda de força trovejante emana de você em um cubo de 4,5m. Criaturas na área fazem TR de Constituição ou sofrem 2d8 de dano trovejante e são empurradas 3m.',
+      },
       { id: 'sp-1-2', nome: 'Fantoche', nivel: 1, preparada: true, alcance: '9m', escola: 'Encantamento' },
-      { id: 'sp-1-3', nome: 'Shield (Égide)', nivel: 1, preparada: true, alcance: 'Pessoal', escola: 'Abjuração' },
+      {
+        id: 'sp-1-3',
+        nome: 'Shield (Égide)',
+        nivel: 1,
+        preparada: true,
+        alcance: 'Pessoal',
+        escola: 'Abjuração',
+        descricao: 'Reação quando atingido por um ataque ou alvo de Mísseis Mágicos: +5 na CA até o início do próximo turno e imunidade a Mísseis Mágicos.',
+      },
       { id: 'sp-2-1', nome: 'Força Fantasmagórica', nivel: 2, preparada: true, formulaDano: '1d6', alcance: '18m', escola: 'Ilusão' },
       { id: 'sp-2-2', nome: 'Reflexos (Mirror Image)', nivel: 2, preparada: true, alcance: 'Pessoal', escola: 'Ilusão' },
       { id: 'sp-2-3', nome: 'Chicote Mental de Tasha', nivel: 2, preparada: true, formulaDano: '3d6', alcance: '27m', escola: 'Encantamento' },
@@ -258,12 +330,33 @@ export const DEFAULT_SHEETS: CharacterSheet[] = [
   {
     id: 'char-thorin',
     nomePersonagem: 'Thorin Escudo de Ferro',
-    classeNivel: 'Paladino 8',
+    classeNivel: 'Paladino',
     subclasse: 'Juramento da Devoção',
     sobreClasse:
       'Paladino (8º Nível) — Sentido Divino, Cura pelas Mãos (40 PV), Destruição Divina (Divine Smite), Aura de Proteção (+3 em salvaguardas a até 3m).',
     sobreSubclasse:
       'Juramento Sagrado: Juramento da Devoção — Canalizar Divindade: Arma Sagrada e Expulsar o Profano; Aura de Devoção (imune a Enfeitiçado a até 3m).',
+    tracoEspecie: 'Visão no Escuro (18m) · Resistência Anã (vantagem contra veneno e resistência a dano venenoso).',
+    habilidadesClasse: [
+      {
+        id: 'hc-thorin-1',
+        nome: 'Cura pelas Mãos',
+        descricao: 'Você possui uma reserva de poder curativo igual a 5 × seu nível de paladino para restaurar PV ou curar doenças/venenos.',
+      },
+      {
+        id: 'hc-thorin-2',
+        nome: 'Aura de Proteção',
+        descricao: 'Você e aliados a até 3m somam seu modificador de Carisma às salvaguardas enquanto estiver consciente.',
+      },
+    ],
+    habilidadesSubclasse: [
+      {
+        id: 'hs-thorin-1',
+        nome: 'Arma Sagrada',
+        descricao: 'Ação: imbuir sua arma com energia positiva por 1 minuto, somando seu modificador de Carisma às jogadas de ataque e emitindo luz plena.',
+      },
+    ],
+    talentos: [],
     nivel: 8,
     antecedente: 'Soldado Veterano',
     nomeJogador: 'Kaelen',
@@ -359,7 +452,7 @@ export const DEFAULT_SHEETS: CharacterSheet[] = [
       { id: 'inv-th-2', nome: 'Escudo com Brasão de Moradin (+2 CA)', quantidade: 1, peso: '3 kg', equipado: true },
       { id: 'inv-th-3', nome: 'Símbolo Sagrado Reluzente', quantidade: 1, peso: '0,5 kg', equipado: true },
     ],
-    idiomasProficiencias: 'Comum, Anão, Gigante · Todas as Armaduras, Escudos, Armas Simples e Marciais',
+    idiomasProficiencias: 'Comum, Anão, Gigante',
     caracteristicasHabilidades: 'Visão no Escuro (18m) · Resistência Anã · Cura pelas Mãos (40 PV) · Ataque Extra · Aura de Proteção (+3)',
     tracosPersonalidade: 'Minha palavra é tão inquebrável quanto o granito das montanhas.',
     ideais: 'Honra e Dever. Nenhum companheiro fica para trás na escuridão.',

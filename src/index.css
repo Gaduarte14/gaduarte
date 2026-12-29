@@ -172,9 +172,189 @@
   will-change: transform;
 }
 
+/* Targeted damage dotted line: marches attacker -> target, fades out, pauses ~1.8s, repeats */
+@keyframes targetLineReveal {
+  0% {
+    stroke-dashoffset: 100;
+    opacity: 1;
+  }
+  42% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  52% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  60% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+  98% {
+    stroke-dashoffset: 100;
+    opacity: 0;
+  }
+  100% {
+    stroke-dashoffset: 100;
+    opacity: 1;
+  }
+}
+
+@keyframes targetLineDotTravel {
+  0% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  42% {
+    stroke-dashoffset: -100;
+    opacity: 1;
+  }
+  50% {
+    stroke-dashoffset: -100;
+    opacity: 0;
+  }
+  98% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes targetRingPulse {
+  0%, 36% {
+    opacity: 0.25;
+    transform: scale(0.92);
+  }
+  44% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  56% {
+    opacity: 0.7;
+    transform: scale(1.14);
+  }
+  64%, 100% {
+    opacity: 0.12;
+    transform: scale(0.95);
+  }
+}
+
+@keyframes targetLineDotsMarch {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -45;
+  }
+}
+
+.target-line-mask-reveal {
+  animation: targetLineReveal 4.8s cubic-bezier(0.22, 0.75, 0.36, 1) infinite;
+}
+
+.target-line-dots-march {
+  animation: targetLineDotsMarch 0.9s linear infinite;
+}
+
+.target-line-dot-travel {
+  animation: targetLineDotTravel 4.8s cubic-bezier(0.22, 0.75, 0.36, 1) infinite;
+}
+
+.target-line-ring-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: targetRingPulse 4.8s ease-out infinite;
+}
+
+/* Dripping blood screen overlay (only shown to the damaged token's player) */
+@keyframes bloodSplatterDrip {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -14px, 0) scale(1.05);
+  }
+  8% {
+    opacity: 0.94;
+    transform: translate3d(0, 0px, 0) scale(1.0);
+  }
+  68% {
+    opacity: 0.84;
+    transform: translate3d(0, 42px, 0) scale(1.02);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 96px, 0) scale(1.04);
+  }
+}
+
+@keyframes bloodStreakDrip {
+  0% {
+    opacity: 0;
+    transform: scaleY(0.15) translateY(-10%);
+  }
+  10% {
+    opacity: 0.85;
+    transform: scaleY(0.55) translateY(0%);
+  }
+  72% {
+    opacity: 0.7;
+    transform: scaleY(1.2) translateY(12%);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleY(1.45) translateY(28%);
+  }
+}
+
+@keyframes bloodVignetteFlash {
+  0% {
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.65;
+  }
+  38% {
+    opacity: 0.35;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.blood-splatter-drip {
+  animation: bloodSplatterDrip 3.2s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.blood-streak-drip {
+  transform-origin: top center;
+  animation: bloodStreakDrip 3.1s cubic-bezier(0.32, 0, 0.67, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.blood-vignette-flash {
+  animation: bloodVignetteFlash 2.6s ease-out forwards;
+  will-change: opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .rollportal-candle-glow,
-  .rollportal-progress-sheen {
+  .rollportal-progress-sheen,
+  .target-line-mask-reveal,
+  .target-line-dot-travel,
+  .target-line-ring-pulse,
+  .blood-splatter-drip,
+  .blood-streak-drip,
+  .blood-vignette-flash {
     animation: none;
+  }
+  .target-line-mask-reveal {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  .target-line-dot-travel {
+    opacity: 0;
   }
 }

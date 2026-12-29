@@ -1,0 +1,310 @@
+// Regras puras do sistema de Dano por Alvo (tecla "T").
+// Sem dependência de DOM, rede ou storage: 100% testável via node:test.
+import { rollInput } from './engine.ts';
+import type {
+  ActiveDamageTargetLine,
+  BloodDamageAlertEvent,
+  CharacterSheet,
+  DamageMultiplier,
+  DamageTypeKey,
+  MapToken,
+} from '../types/vtt.ts';
+
+export interface DamageTypeMeta {
+  key: DamageTypeKey;
+  label: string;
+  color: string;
+  shortDesc: string;
+}
+
+export const DAMAGE_TYPES: DamageTypeMeta[] = [
+  { key: 'necrotico', label: 'Necrótico', color: '#8E6B9E', shortDesc: 'Energia da morte e decadência' },
+  { key: 'radiante', label: 'Radiante', color: '#E3CB80', shortDesc: 'Luz sagrada e energia celestial' },
+  { key: 'fogo', label: 'Fogo', color: '#C96B3B', shortDesc: 'Chamas e calor intenso' },
+  { key: 'frio', label: 'Frio', color: '#6FA3B8', shortDesc: 'Gelo e baixas temperaturas' },
+  { key: 'eletrico', label: 'Elétrico', color: '#7098D4', shortDesc: 'Raios e descargas elétricas' },
+  { key: 'acido', label: 'Ácido', color: '#7BA05B', shortDesc: 'Corrosão química e veneno cáustico' },
+  { key: 'veneno', label: 'Veneno', color: '#547C55', shortDesc: 'Toxinas e substâncias nocivas' },
+  { key: 'trovejante', label: 'Trovejante', color: '#A191B8', shortDesc: 'Ondas de choque e som violento' },
+  { key: 'psiquico', label: 'Psíquico', color: '#B06A8F', shortDesc: 'Ataque mental e emocional' },
+  { key: 'energia', label: 'Energia', color: '#C4A657', shortDesc: 'Força arcana pura' },
+  { key: 'cortante', label: 'Cortante', color: '#B8A99A', shortDesc: 'Lâminas, garras e cortes' },
+  { key: 'perfurante', label: 'Perfurante', color: '#9E9080', shortDesc: 'Flechas, lanças e presas' },
+  { key: 'contundente', label: 'Contundente', color: '#8C7A6B', shortDesc: 'Impacto, martelos e quedas' },
+];
+
+export const DAMAGE_TYPE_MAP: Record<DamageTypeKey, DamageTypeMeta> = DAMAGE_TYPES.reduce(
+  (acc, item) => {
+    acc[item.key] = item;
+    return acc;
+  },
+  {} as Record<DamageTypeKey, DamageTypeMeta>
+);
+
+export interface DamageTypeInputEntry {
+  type: DamageTypeKey;
+  raw: string;
+  multiplier?: DamageMultiplier;
+}
+
+export interface EvaluatedDamageItem {
+  type: DamageTypeKey;
+  label: string;
+  color: string;
+  formula: string;
+  detail: string;
+  multiplier: DamageMultiplier;
+  rawTotal: number;
+  finalTotal: number;
+}
+
+export interface MultiDamageBreakdownResult {
+  items: EvaluatedDamageItem[];
+  totalRaw: number;
+  totalFinal: number;
+  error?: string;
+}
+
+export function applyMultiplierToValue(rawValue: number, multiplier: DamageMultiplier): number {
+  const safe = Math.max(0, Number.isFinite(rawValue) ? rawValue : 0);
+  if (multiplier === 'resist') return Math.floor(safe / 2);
+  if (multiplier === 'vuln') return Math.floor(safe * 2);
+  return Math.floor(safe);
+}
+
+/**
+ * Avalia um único campo de dano (aceita número puro como "12" ou fórmula Rollem como "2d6+4").
+ */
+export function evaluateDamageTypeInput(
+  type: DamageTypeKey,
+  raw: string,
+  multiplier: DamageMultiplier = 'normal'
+): { item?: EvaluatedDamageItem; error?: string } {
+  const meta = DAMAGE_TYPE_MAP[type];
+  const trimmed = (raw || '').trim();
+  if (!trimmed) {
+    return { error: `Informe o dano de ${meta.label} (ex.: 2d6+3 ou 8).` };
+  }
+
+  // Número puro (inteiro ou decimal positivo)
+  if (/^\d+(?:[.,]\d+)?$/.test(trimmed)) {
+    const num = Math.max(0, Math.floor(Number(trimmed.replace(',', '.'))));
+    const finalTotal = applyMultiplierToValue(num, multiplier);
+    return {
+      item: {
+        type,
+        label: meta.label,
+        color: meta.color,
+        formula: String(num),
+        detail: String(num),
+        multiplier,
+        rawTotal: num,
+        finalTotal,
+      },
+    };
+  }
+
+  if (/^\d{1,2}#/.test(trimmed)) {
+    return { error: `${meta.label}: repetição com # não é permitida aqui.` };
+  }
+
+  try {
+    const groups = rollInput(trimmed);
+    const first = groups[0];
+    const res = first?.results?.[0];
+    if (!first || !res || !Number.isFinite(res.t)) {
+      return { error: `${meta.label}: fórmula inválida ("${trimmed}").` };
+    }
+    const rawTotal = Math.max(0, Math.floor(res.t));
+    const finalTotal = applyMultiplierToValue(rawTotal, multiplier);
+    return {
+      item: {
+        type,
+        label: meta.label,
+        color: meta.color,
+        formula: first.formula,
+        detail: res.d || String(rawTotal),
+        multiplier,
+        rawTotal,
+        finalTotal,
+      },
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'fórmula inválida';
+    return { error: `${meta.label}: ${msg}` };
+  }
+}
+
+/**
+ * Avalia todos os tipos de dano selecionados. Se qualquer caixa tiver erro, retorna erro e não aplica nada.
+ */
+export function computeMultiDamageBreakdown(
+  entries: DamageTypeInputEntry[]
+): MultiDamageBreakdownResult {
+  if (!entries.length) {
+    return {
+      items: [],
+      totalRaw: 0,
+      totalFinal: 0,
+      error: 'Selecione pelo menos um tipo de dano.',
+    };
+  }
+
+  const items: EvaluatedDamageItem[] = [];
+  for (const entry of entries) {
+    const evaluated = evaluateDamageTypeInput(entry.type, entry.raw, entry.multiplier || 'normal');
+    if (evaluated.error || !evaluated.item) {
+      return {
+        items: [],
+        totalRaw: 0,
+        totalFinal: 0,
+        error: evaluated.error || 'Erro ao calcular o dano.',
+      };
+    }
+    items.push(evaluated.item);
+  }
+
+  const totalRaw = items.reduce((sum, it) => sum + it.rawTotal, 0);
+  const totalFinal = items.reduce((sum, it) => sum + it.finalTotal, 0);
+  return { items, totalRaw, totalFinal };
+}
+
+export function resolveTargetLineEndpoints(
+  tokens: Array<Pick<MapToken, 'id' | 'x' | 'y' | 'larguraQuadrados' | 'alturaQuadrados'>>,
+  attackerTokenId: string,
+  targetTokenId: string,
+  gridSize: number
+): { x1: number; y1: number; x2: number; y2: number } | null {
+  if (!attackerTokenId || !targetTokenId || attackerTokenId === targetTokenId) return null;
+  if (!Number.isFinite(gridSize) || gridSize <= 0) return null;
+  const attacker = tokens.find((t) => t.id === attackerTokenId);
+  const target = tokens.find((t) => t.id === targetTokenId);
+  if (!attacker || !target) return null;
+
+  const aw = attacker.larguraQuadrados > 0 ? attacker.larguraQuadrados : 1;
+  const ah = attacker.alturaQuadrados > 0 ? attacker.alturaQuadrados : 1;
+  const tw = target.larguraQuadrados > 0 ? target.larguraQuadrados : 1;
+  const th = target.alturaQuadrados > 0 ? target.alturaQuadrados : 1;
+
+  return {
+    x1: (attacker.x + aw / 2) * gridSize,
+    y1: (attacker.y + ah / 2) * gridSize,
+    x2: (target.x + tw / 2) * gridSize,
+    y2: (target.y + th / 2) * gridSize,
+  };
+}
+
+export interface BloodOverlayGateInput {
+  alert: Pick<BloodDamageAlertEvent, 'targetTokenId' | 'targetFichaId' | 'totalDamage'>;
+  targetToken?: Pick<MapToken, 'id' | 'fichaId'> | null;
+  targetSheet?: Pick<CharacterSheet, 'id' | 'ocupadoPorSessionId'> | null;
+  viewerSessionId: string;
+  viewerRole: 'mestre' | 'jogador';
+  activePlayingSheetId?: string | null;
+  onlinePlayerCount: number;
+}
+
+/**
+ * Garante que o sangue pingando apareça SOMENTE na tela do jogador dono do token atingido.
+ */
+export function shouldShowBloodOverlayForViewer({
+  alert,
+  targetToken,
+  targetSheet,
+  viewerSessionId,
+  viewerRole,
+  activePlayingSheetId,
+  onlinePlayerCount,
+}: BloodOverlayGateInput): boolean {
+  if (!alert || alert.totalDamage <= 0) return false;
+  const fichaId = alert.targetFichaId || targetToken?.fichaId || targetSheet?.id;
+
+  // Regra estrita quando a ficha está ocupada por uma sessão específica: somente aquela sessão vê o sangue.
+  if (targetSheet?.ocupadoPorSessionId) {
+    return Boolean(viewerSessionId && viewerSessionId === targetSheet.ocupadoPorSessionId);
+  }
+
+  // Jogador sem vínculo explícito por sessão: só vê se estiver controlando exatamente a ficha do token atingido.
+  if (viewerRole === 'jogador') {
+    return Boolean(activePlayingSheetId && fichaId && activePlayingSheetId === fichaId);
+  }
+
+  // Mestre: nunca vê em NPCs/tokens sem dono nem quando há outros jogadores online.
+  // Permite pré-visualização apenas em teste solo (<= 1 jogador online) com a própria ficha ativa.
+  if (onlinePlayerCount <= 1 && activePlayingSheetId && fichaId && activePlayingSheetId === fichaId) {
+    return true;
+  }
+
+  return false;
+}
+
+export function upsertActiveTargetLine(
+  existing: ActiveDamageTargetLine[] | undefined,
+  incoming: ActiveDamageTargetLine
+): ActiveDamageTargetLine[] {
+  const list = Array.isArray(existing) ? existing : [];
+  // Cada sessão mantém apenas uma linha ativa por vez na mesa.
+  const filtered = list.filter(
+    (line) => line.id !== incoming.id && line.ownerSessionId !== incoming.ownerSessionId
+  );
+  return [...filtered, incoming];
+}
+
+export function removeActiveTargetLines(
+  existing: ActiveDamageTargetLine[] | undefined,
+  filter: { lineId?: string; ownerSessionId?: string; tokenId?: string }
+): ActiveDamageTargetLine[] {
+  const list = Array.isArray(existing) ? existing : [];
+  return list.filter((line) => {
+    if (filter.lineId && line.id === filter.lineId) return false;
+    if (filter.ownerSessionId && line.ownerSessionId === filter.ownerSessionId) return false;
+    if (
+      filter.tokenId &&
+      (line.attackerTokenId === filter.tokenId || line.targetTokenId === filter.tokenId)
+    ) {
+      return false;
+    }
+    return true;
+  });
+}
+
+export function pruneStaleTargetLines(
+  existing: ActiveDamageTargetLine[] | undefined,
+  nowMs: number,
+  maxAgeMs = 10 * 60 * 1000
+): ActiveDamageTargetLine[] {
+  const list = Array.isArray(existing) ? existing : [];
+  return list.filter((line) => nowMs - line.createdAt < maxAgeMs);
+}
+
+export function formatDamageMultiplierTag(multiplier: DamageMultiplier): string {
+  if (multiplier === 'resist') return '½';
+  if (multiplier === 'vuln') return '2×';
+  return '';
+}
+
+export function resolveInitialAttackerAndTarget(
+  tokens: Array<Pick<MapToken, 'id' | 'fichaId'>>,
+  selectedTokenId: string | null,
+  hoveredTokenId: string | null,
+  activePlayingSheetId: string | null
+): { attackerTokenId: string | null; targetTokenId: string | null } {
+  const heroToken =
+    (activePlayingSheetId && tokens.find((t) => t.fichaId === activePlayingSheetId)) || null;
+  const targetId = hoveredTokenId || selectedTokenId;
+
+  if (!targetId) {
+    return { attackerTokenId: heroToken?.id || null, targetTokenId: null };
+  }
+
+  if (heroToken && heroToken.id !== targetId) {
+    return { attackerTokenId: heroToken.id, targetTokenId: targetId };
+  }
+
+  if (selectedTokenId && hoveredTokenId && selectedTokenId !== hoveredTokenId) {
+    return { attackerTokenId: selectedTokenId, targetTokenId: hoveredTokenId };
+  }
+
+  // Fallback: abre o painel com o mesmo token selecionado; o usuário pode trocar atacante/alvo no cabeçalho.
+  return { attackerTokenId: targetId, targetTokenId: targetId };
+}

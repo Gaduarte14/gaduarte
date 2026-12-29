@@ -249,6 +249,151 @@ export function calculateProficiencyBonus(level: number): number {
   return Math.ceil(safeLevel / 4) + 1;
 }
 
+const FULL_CASTER_SPELL_SLOTS: Record<number, Record<number, number>> = {
+  1: { 1: 2 },
+  2: { 1: 3 },
+  3: { 1: 4, 2: 2 },
+  4: { 1: 4, 2: 3 },
+  5: { 1: 4, 2: 3, 3: 2 },
+  6: { 1: 4, 2: 3, 3: 3 },
+  7: { 1: 4, 2: 3, 3: 3, 4: 1 },
+  8: { 1: 4, 2: 3, 3: 3, 4: 2 },
+  9: { 1: 4, 2: 3, 3: 3, 4: 3, 5: 1 },
+  10: { 1: 4, 2: 3, 3: 3, 4: 3, 5: 2 },
+  11: { 1: 4, 2: 3, 3: 3, 4: 3, 5: 2, 6: 1 },
+  12: { 1: 4, 2: 3, 3: 3, 4: 3, 5: 2, 6: 1 },
+  13: { 1: 4, 2: 3, 3: 3, 4: 3, 5: 2, 6: 1, 7: 1 },
+  14: { 1: 4, 2: 3, 3: 3, 4: 3, 5: 2, 6: 1, 7: 1 },
+  15: { 1: 4, 2: 3, 3: 3, 4: 3, 5: 2, 6: 1, 7: 1, 8: 1 },
+  16: { 1: 4, 2: 3, 3: 3, 4: 3, 5: 2, 6: 1, 7: 1, 8: 1 },
+  17: { 1: 4, 2: 3, 3: 3, 4: 3, 5: 2, 6: 1, 7: 1, 8: 1, 9: 1 },
+  18: { 1: 4, 2: 3, 3: 3, 4: 3, 5: 3, 6: 1, 7: 1, 8: 1, 9: 1 },
+  19: { 1: 4, 2: 3, 3: 3, 4: 3, 5: 3, 6: 2, 7: 1, 8: 1, 9: 1 },
+  20: { 1: 4, 2: 3, 3: 3, 4: 3, 5: 3, 6: 2, 7: 2, 8: 1, 9: 1 },
+};
+
+const HALF_CASTER_SPELL_SLOTS: Record<number, Record<number, number>> = {
+  1: {},
+  2: { 1: 2 },
+  3: { 1: 3 },
+  4: { 1: 3 },
+  5: { 1: 4, 2: 2 },
+  6: { 1: 4, 2: 2 },
+  7: { 1: 4, 2: 3 },
+  8: { 1: 4, 2: 3 },
+  9: { 1: 4, 2: 3, 3: 2 },
+  10: { 1: 4, 2: 3, 3: 2 },
+  11: { 1: 4, 2: 3, 3: 3 },
+  12: { 1: 4, 2: 3, 3: 3 },
+  13: { 1: 4, 2: 3, 3: 3, 4: 1 },
+  14: { 1: 4, 2: 3, 3: 3, 4: 1 },
+  15: { 1: 4, 2: 3, 3: 3, 4: 2 },
+  16: { 1: 4, 2: 3, 3: 3, 4: 2 },
+  17: { 1: 4, 2: 3, 3: 3, 4: 3, 5: 1 },
+  18: { 1: 4, 2: 3, 3: 3, 4: 3, 5: 1 },
+  19: { 1: 4, 2: 3, 3: 3, 4: 3, 5: 2 },
+  20: { 1: 4, 2: 3, 3: 3, 4: 3, 5: 2 },
+};
+
+/**
+ * Returns official D&D 5e PHB full-caster spell slot totals (circles 1-9) for a level (1-20).
+ */
+export function getFullCasterSpellSlots(level: number): Record<number, number> {
+  const safeLevel = Math.max(1, Math.min(20, Math.floor(level || 1)));
+  const base = FULL_CASTER_SPELL_SLOTS[safeLevel] || {};
+  const result: Record<number, number> = {};
+  for (let circle = 1; circle <= 9; circle++) {
+    result[circle] = base[circle] || 0;
+  }
+  return result;
+}
+
+/**
+ * Returns D&D 5e spell slot totals based on caster class name (half-caster vs full-caster).
+ */
+function getSpellSlotsForCasterClass(casterClass: string, level: number): Record<number, number> {
+  const normalized = casterClass
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  const isHalfCaster =
+    normalized.includes('paladino') ||
+    normalized.includes('paladin') ||
+    normalized.includes('patrulheiro') ||
+    normalized.includes('guardiao') ||
+    normalized.includes('ranger') ||
+    normalized.includes('artifice') ||
+    normalized.includes('artificer');
+  if (isHalfCaster) {
+    const safeLevel = Math.max(1, Math.min(20, Math.floor(level || 1)));
+    const base = HALF_CASTER_SPELL_SLOTS[safeLevel] || {};
+    const result: Record<number, number> = {};
+    for (let circle = 1; circle <= 9; circle++) {
+      result[circle] = base[circle] || 0;
+    }
+    return result;
+  }
+  return getFullCasterSpellSlots(level);
+}
+
+/**
+ * Scales a D&D 5e character sheet when its level changes (1-20):
+ * - Updates proficiency bonus (ceil(lvl / 4) + 1)
+ * - Updates hit dice count (keeping die faces and suffix) and remaining hit dice
+ * - Adjusts max HP and current HP by official D&D 5e average HP gain/loss (floor(die/2) + 1 + CON mod, min 1/lvl)
+ * - Updates spell slot totals (circles 1-9) when classeConjurador is set, preserving used slots clamped to total
+ */
+export function applyLevelChangeToSheet(sheet: CharacterSheet, nextLevelRaw: number): CharacterSheet {
+  const oldLevel = Math.max(1, Math.min(20, Math.floor(sheet.nivel || 1)));
+  const nextLevel = Math.max(1, Math.min(20, Math.floor(Number.isFinite(nextLevelRaw) ? nextLevelRaw : oldLevel)));
+  const delta = nextLevel - oldLevel;
+
+  const hitDiceMatch = (sheet.dadosVidaTotal || '1d8').trim().match(/^(\d*)d(\d+)(.*)$/i);
+  const dieFaces = hitDiceMatch ? Math.max(4, Number(hitDiceMatch[2]) || 8) : 8;
+  const hitDiceSuffix = hitDiceMatch ? hitDiceMatch[3] || '' : '';
+  const nextHitDiceTotal = `${nextLevel}d${dieFaces}${hitDiceSuffix}`;
+  const currentHitDiceRemaining = Number.isFinite(sheet.dadosVidaRestantes) ? sheet.dadosVidaRestantes : oldLevel;
+  const nextHitDiceRemaining = Math.max(0, Math.min(nextLevel, currentHitDiceRemaining + delta));
+
+  const conMod = calculateAbilityModifier(sheet.atributos.constituicao);
+  const avgHpPerLevel = Math.max(1, Math.floor(dieFaces / 2) + 1 + conMod);
+  const currentPvMax = Number.isFinite(sheet.pvMaximo) ? sheet.pvMaximo : 1;
+  const currentPvAtual = Number.isFinite(sheet.pvAtual) ? sheet.pvAtual : currentPvMax;
+  const nextPvMax = delta === 0 ? currentPvMax : Math.max(1, currentPvMax + delta * avgHpPerLevel);
+  const nextPvAtual =
+    delta > 0
+      ? Math.min(nextPvMax, currentPvAtual + delta * avgHpPerLevel)
+      : Math.min(nextPvMax, currentPvAtual);
+
+  const casterClass = (sheet.classeConjurador || '').trim();
+  let nextEspacosMagia = sheet.espacosMagia || {};
+  if (casterClass.length > 0 && delta !== 0) {
+    const slotTotals = getSpellSlotsForCasterClass(casterClass, nextLevel);
+    const updatedSlots: CharacterSheet['espacosMagia'] = {};
+    for (let circle = 1; circle <= 9; circle++) {
+      const prevUsados = sheet.espacosMagia?.[circle]?.usados || 0;
+      const total = slotTotals[circle] || 0;
+      updatedSlots[circle] = {
+        total,
+        usados: Math.max(0, Math.min(total, prevUsados)),
+      };
+    }
+    nextEspacosMagia = updatedSlots;
+  }
+
+  return {
+    ...sheet,
+    nivel: nextLevel,
+    bonusProficiencia: calculateProficiencyBonus(nextLevel),
+    dadosVidaTotal: nextHitDiceTotal,
+    dadosVidaRestantes: nextHitDiceRemaining,
+    pvMaximo: nextPvMax,
+    pvAtual: nextPvAtual,
+    espacosMagia: nextEspacosMagia,
+    atualizadoEm: Date.now(),
+  };
+}
+
 /**
  * Calculates saving throw modifier for a given ability
  */
@@ -323,6 +468,8 @@ export function interpolateSheetVariables(formula: string, sheet?: CharacterShee
     iniciativa: calculateInitiativeModifier(sheet),
     proficiencia: prof,
     nivel: sheet.nivel || 1,
+    lvl: sheet.nivel || 1,
+    level: sheet.nivel || 1,
     forca_mod: calculateAbilityModifier(sheet.atributos.forca),
     destreza_mod: calculateAbilityModifier(sheet.atributos.destreza),
     constituicao_mod: calculateAbilityModifier(sheet.atributos.constituicao),

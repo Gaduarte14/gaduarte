@@ -1,0 +1,238 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  DAMAGE_TYPES,
+  applyMultiplierToValue,
+  computeMultiDamageBreakdown,
+  evaluateDamageTypeInput,
+  pruneStaleTargetLines,
+  removeActiveTargetLines,
+  resolveInitialAttackerAndTarget,
+  resolveTargetLineEndpoints,
+  shouldShowBloodOverlayForViewer,
+  upsertActiveTargetLine,
+} from './damageTargeting.ts';
+
+describe('damageTargeting', () => {
+  it('defines all 13 D&D 5e damage types in Portuguese', () => {
+    assert.equal(DAMAGE_TYPES.length, 13);
+    const keys = DAMAGE_TYPES.map((d) => d.key);
+    assert.ok(keys.includes('necrotico'));
+    assert.ok(keys.includes('radiante'));
+    assert.ok(keys.includes('cortante'));
+    assert.ok(keys.includes('contundente'));
+    assert.ok(keys.includes('energia'));
+  });
+
+  it('applies normal, resistance (half floor), and vulnerability (2x) multipliers', () => {
+    assert.equal(applyMultiplierToValue(11, 'normal'), 11);
+    assert.equal(applyMultiplierToValue(11, 'resist'), 5);
+    assert.equal(applyMultiplierToValue(11, 'vuln'), 22);
+    assert.equal(applyMultiplierToValue(-4, 'vuln'), 0);
+  });
+
+  it('evaluates plain numbers and Rollem dice formulas', () => {
+    const plain = evaluateDamageTypeInput('radiante', '12', 'normal');
+    assert.equal(plain.error, undefined);
+    assert.equal(plain.item?.rawTotal, 12);
+    assert.equal(plain.item?.finalTotal, 12);
+
+    const dice = evaluateDamageTypeInput('necrotico', '2d4+3', 'resist');
+    assert.equal(dice.error, undefined);
+    assert.ok(dice.item);
+    assert.ok(dice.item.rawTotal >= 5 && dice.item.rawTotal <= 11);
+    assert.equal(dice.item.finalTotal, Math.floor(dice.item.rawTotal / 2));
+
+    const fixed = evaluateDamageTypeInput('fogo', '8', 'vuln');
+    assert.equal(fixed.item?.finalTotal, 16);
+  });
+
+  it('rejects empty, # repetition, and invalid formulas', () => {
+    assert.ok(evaluateDamageTypeInput('fogo', '   ').error);
+    assert.ok(evaluateDamageTypeInput('fogo', '2#1d6').error);
+    assert.ok(evaluateDamageTypeInput('frio', 'abcxyz').error);
+  });
+
+  it('computes itemized multi-damage totals atomically', () => {
+    const ok = computeMultiDamageBreakdown([
+      { type: 'necrotico', raw: '10', multiplier: 'resist' },
+      { type: 'radiante', raw: '7', multiplier: 'vuln' },
+      { type: 'cortante', raw: '4', multiplier: 'normal' },
+    ]);
+    assert.equal(ok.error, undefined);
+    assert.equal(ok.items.length, 3);
+    assert.equal(ok.totalRaw, 21);
+    assert.equal(ok.totalFinal, 5 + 14 + 4);
+
+    const fail = computeMultiDamageBreakdown([
+      { type: 'necrotico', raw: '10' },
+      { type: 'radiante', raw: '' },
+    ]);
+    assert.ok(fail.error);
+    assert.equal(fail.items.length, 0);
+
+    const empty = computeMultiDamageBreakdown([]);
+    assert.ok(empty.error);
+  });
+
+  it('calculates exact center-to-center endpoints and rejects same/missing tokens', () => {
+    const tokens = [
+      { id: 'a', x: 2, y: 3, larguraQuadrados: 1, alturaQuadrados: 1 },
+      { id: 'b', x: 6, y: 5, larguraQuadrados: 2, alturaQuadrados: 2 },
+    ];
+    const pts = resolveTargetLineEndpoints(tokens, 'a', 'b', 50);
+    assert.deepEqual(pts, { x1: 125, y1: 175, x2: 350, y2: 300 });
+    assert.equal(resolveTargetLineEndpoints(tokens, 'a', 'a', 50), null);
+    assert.equal(resolveTargetLineEndpoints(tokens, 'a', 'missing', 50), null);
+  });
+
+  it('resolves initial attacker and target correctly on T press', () => {
+    const tokens = [
+      { id: 'tok-hero', fichaId: 'sheet-hero' },
+      { id: 'tok-goblin', fichaId: undefined },
+    ];
+    assert.deepEqual(
+      resolveInitialAttackerAndTarget(tokens, 'tok-goblin', null, 'sheet-hero'),
+      { attackerTokenId: 'tok-hero', targetTokenId: 'tok-goblin' }
+    );
+    assert.deepEqual(
+      resolveInitialAttackerAndTarget(tokens, 'tok-hero', 'tok-goblin', 'sheet-hero'),
+      { attackerTokenId: 'tok-hero', targetTokenId: 'tok-goblin' }
+    );
+    assert.deepEqual(
+      resolveInitialAttackerAndTarget(tokens, 'tok-hero', null, 'sheet-hero'),
+      { attackerTokenId: 'tok-hero', targetTokenId: 'tok-hero' }
+    );
+  });
+
+  it('gates blood overlay strictly to the damaged token owner session', () => {
+    const alert = {
+      targetTokenId: 'tok-elara',
+      targetFichaId: 'ficha-elara',
+      totalDamage: 9,
+    };
+
+    // Claimed by player session 'sess-p1'
+    assert.equal(
+      shouldShowBloodOverlayForViewer({
+        alert,
+        targetToken: { id: 'tok-elara', fichaId: 'ficha-elara' },
+        targetSheet: { id: 'ficha-elara', ocupadoPorSessionId: 'sess-p1' },
+        viewerSessionId: 'sess-p1',
+        viewerRole: 'jogador',
+        activePlayingSheetId: 'ficha-elara',
+        onlinePlayerCount: 3,
+      }),
+      true
+    );
+
+    // Another player or GM MUST NOT see it when claimed by 'sess-p1'
+    assert.equal(
+      shouldShowBloodOverlayForViewer({
+        alert,
+        targetToken: { id: 'tok-elara', fichaId: 'ficha-elara' },
+        targetSheet: { id: 'ficha-elara', ocupadoPorSessionId: 'sess-p1' },
+        viewerSessionId: 'sess-gm',
+        viewerRole: 'mestre',
+        activePlayingSheetId: 'ficha-elara',
+        onlinePlayerCount: 3,
+      }),
+      false
+    );
+    assert.equal(
+      shouldShowBloodOverlayForViewer({
+        alert,
+        targetToken: { id: 'tok-elara', fichaId: 'ficha-elara' },
+        targetSheet: { id: 'ficha-elara', ocupadoPorSessionId: 'sess-p1' },
+        viewerSessionId: 'sess-p2',
+        viewerRole: 'jogador',
+        activePlayingSheetId: 'ficha-thorin',
+        onlinePlayerCount: 3,
+      }),
+      false
+    );
+
+    // Unclaimed NPC: GM never sees blood even solo
+    assert.equal(
+      shouldShowBloodOverlayForViewer({
+        alert: { targetTokenId: 'tok-goblin', totalDamage: 12 },
+        targetToken: { id: 'tok-goblin' },
+        targetSheet: null,
+        viewerSessionId: 'sess-gm',
+        viewerRole: 'mestre',
+        activePlayingSheetId: 'ficha-elara',
+        onlinePlayerCount: 1,
+      }),
+      false
+    );
+
+    // Solo GM testing own unclaimed sheet: allowed
+    assert.equal(
+      shouldShowBloodOverlayForViewer({
+        alert,
+        targetToken: { id: 'tok-elara', fichaId: 'ficha-elara' },
+        targetSheet: { id: 'ficha-elara' },
+        viewerSessionId: 'sess-gm',
+        viewerRole: 'mestre',
+        activePlayingSheetId: 'ficha-elara',
+        onlinePlayerCount: 1,
+      }),
+      true
+    );
+
+    // Zero damage never triggers blood
+    assert.equal(
+      shouldShowBloodOverlayForViewer({
+        alert: { ...alert, totalDamage: 0 },
+        targetToken: { id: 'tok-elara', fichaId: 'ficha-elara' },
+        targetSheet: { id: 'ficha-elara', ocupadoPorSessionId: 'sess-p1' },
+        viewerSessionId: 'sess-p1',
+        viewerRole: 'jogador',
+        activePlayingSheetId: 'ficha-elara',
+        onlinePlayerCount: 2,
+      }),
+      false
+    );
+  });
+
+  it('upserts, removes, and prunes active target lines cleanly', () => {
+    const line1 = {
+      id: 'l1',
+      sceneId: 's1',
+      attackerTokenId: 'a',
+      targetTokenId: 'b',
+      ownerSessionId: 'u1',
+      ownerName: 'Ana',
+      color: '#843F3A',
+      createdAt: 1000,
+    };
+    const line2 = {
+      ...line1,
+      id: 'l2',
+      targetTokenId: 'c',
+      createdAt: 2000,
+    };
+    const lineOther = {
+      ...line1,
+      id: 'l3',
+      ownerSessionId: 'u2',
+      ownerName: 'Bob',
+      attackerTokenId: 'x',
+      targetTokenId: 'y',
+      createdAt: 500000,
+    };
+
+    const up1 = upsertActiveTargetLine([], line1);
+    assert.equal(up1.length, 1);
+    const up2 = upsertActiveTargetLine(up1, line2);
+    assert.equal(up2.length, 1);
+    assert.equal(up2[0].id, 'l2');
+
+    const up3 = upsertActiveTargetLine(up2, lineOther);
+    assert.equal(up3.length, 2);
+
+    assert.equal(removeActiveTargetLines(up3, { ownerSessionId: 'u1' }).length, 1);
+    assert.equal(removeActiveTargetLines(up3, { tokenId: 'y' }).length, 1);
+    assert.equal(pruneStaleTargetLines(up3, 600000, 200000).length, 1);
+  });
+});

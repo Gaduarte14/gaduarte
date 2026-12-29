@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   X,
   Dices,
   EyeOff,
   Plus,
+  Minus,
   Trash2,
   Shield,
   Heart,
@@ -13,6 +14,8 @@ import {
   ScrollText,
   Swords,
   Upload,
+  Award,
+  Pencil,
 } from 'lucide-react';
 import type {
   AbilityKey,
@@ -20,12 +23,14 @@ import type {
   CharacterMacro,
   CharacterSheet,
   InventoryItem,
+  SheetFeatureEntry,
   SpellEntry,
 } from '../types/vtt.ts';
 import {
   ABILITY_LABELS,
   DND_CONDITIONS,
   DND_SKILLS,
+  applyLevelChangeToSheet,
   calculateAbilityModifier,
   calculateInitiativeModifier,
   calculatePassivePerception,
@@ -38,6 +43,54 @@ import {
   hasConditionInList,
   toggleConditionInList,
 } from '../utils/dndRules.ts';
+
+type FeatureCategoryKey = 'habilidadesClasse' | 'habilidadesSubclasse' | 'talentos';
+
+const FEATURE_CATEGORIES: {
+  key: FeatureCategoryKey;
+  title: string;
+  subtitle: string;
+  emptyText: string;
+  namePlaceholder: string;
+  descPlaceholder: string;
+}[] = [
+  {
+    key: 'habilidadesClasse',
+    title: 'Habilidades da Classe',
+    subtitle: 'Recursos e poderes ganhos pela sua classe principal',
+    emptyText: 'Nenhuma habilidade da classe cadastrada.',
+    namePlaceholder: 'Ex: Recuperação Arcana, Fúria, Ação Ardilosa...',
+    descPlaceholder: 'Descreva o efeito, uso, recarga e regras da habilidade...',
+  },
+  {
+    key: 'habilidadesSubclasse',
+    title: 'Habilidades da Subclasse',
+    subtitle: 'Características da tradição, arquétipo, juramento ou círculo',
+    emptyText: 'Nenhuma habilidade da subclasse cadastrada.',
+    namePlaceholder: 'Ex: Esculpir Magias, Arma Sagrada...',
+    descPlaceholder: 'Descreva o efeito e regras da habilidade de subclasse...',
+  },
+  {
+    key: 'talentos',
+    title: 'Talentos',
+    subtitle: 'Talentos (Feats) escolhidos durante a progressão',
+    emptyText: 'Nenhum talento cadastrado.',
+    namePlaceholder: 'Ex: Conjurador de Guerra, Sortudo, Alerta...',
+    descPlaceholder: 'Descreva os benefícios e regras do talento...',
+  },
+];
+
+const MACRO_QUICK_VARS = [
+  '{lvl}',
+  '{proficiencia}',
+  '{iniciativa}',
+  '{forca_mod}',
+  '{destreza_mod}',
+  '{constituicao_mod}',
+  '{inteligencia_mod}',
+  '{sabedoria_mod}',
+  '{carisma_mod}',
+];
 
 interface CharacterSheetDrawerProps {
   sheet: CharacterSheet;
@@ -70,7 +123,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
   onRollFromSheet,
   onClose,
 }) => {
-  const [activePage, setActivePage] = useState<'page1' | 'page2' | 'page3'>('page1');
+  const [activePage, setActivePage] = useState<'page1' | 'page2' | 'page3' | 'features'>('page1');
   const [rollPrivateDefault, setRollPrivateDefault] = useState<boolean>(false);
 
   // New Macro State
@@ -94,6 +147,108 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
   const [newSpellName, setNewSpellName] = useState('');
   const [newSpellLevel, setNewSpellLevel] = useState(1);
   const [newSpellDamage, setNewSpellDamage] = useState('');
+  const [newSpellDesc, setNewSpellDesc] = useState('');
+
+  // Feature (+) / (!) Modal State
+  const [featureEditor, setFeatureEditor] = useState<{
+    category: FeatureCategoryKey;
+    editingId: string | null;
+    nome: string;
+    descricao: string;
+  } | null>(null);
+  const [featureViewer, setFeatureViewer] = useState<{
+    category: FeatureCategoryKey;
+    entry: SheetFeatureEntry;
+  } | null>(null);
+
+  // Spell (!) Detail / Edit Modal State
+  const [spellViewer, setSpellViewer] = useState<{
+    spell: SpellEntry;
+    editing: boolean;
+    nome: string;
+    formulaDano: string;
+    descricao: string;
+  } | null>(null);
+
+  useEffect(() => {
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (featureEditor) {
+        setFeatureEditor(null);
+        e.stopPropagation();
+      } else if (featureViewer) {
+        setFeatureViewer(null);
+        e.stopPropagation();
+      } else if (spellViewer) {
+        setSpellViewer(null);
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [featureEditor, featureViewer, spellViewer]);
+
+  const handleLevelChange = (nextLevel: number) => {
+    onUpdateSheet(applyLevelChangeToSheet(sheet, nextLevel));
+  };
+
+  const handleSaveFeature = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!featureEditor || !featureEditor.nome.trim()) return;
+    const list = sheet[featureEditor.category] || [];
+    const trimmedName = featureEditor.nome.trim();
+    const trimmedDesc = featureEditor.descricao.trim();
+    if (featureEditor.editingId) {
+      const updatedList = list.map((item) =>
+        item.id === featureEditor.editingId
+          ? { ...item, nome: trimmedName, descricao: trimmedDesc }
+          : item
+      );
+      updateField(featureEditor.category, updatedList);
+    } else {
+      const entry: SheetFeatureEntry = {
+        id: `feat-${featureEditor.category}-${Date.now()}`,
+        nome: trimmedName,
+        descricao: trimmedDesc,
+      };
+      updateField(featureEditor.category, [...list, entry]);
+    }
+    setFeatureEditor(null);
+  };
+
+  const handleDeleteFeature = (category: FeatureCategoryKey, id: string) => {
+    const list = sheet[category] || [];
+    updateField(
+      category,
+      list.filter((item) => item.id !== id)
+    );
+    if (featureViewer?.entry.id === id) {
+      setFeatureViewer(null);
+    }
+  };
+
+  const handleSaveSpellDetail = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!spellViewer || !spellViewer.nome.trim()) return;
+    const updatedSpell: SpellEntry = {
+      ...spellViewer.spell,
+      nome: spellViewer.nome.trim(),
+      formulaDano: spellViewer.formulaDano.trim() || undefined,
+      descricao: spellViewer.descricao.trim() || undefined,
+    };
+    updateField(
+      'magias',
+      sheet.magias.map((m) => (m.id === updatedSpell.id ? updatedSpell : m))
+    );
+    setSpellViewer({
+      ...spellViewer,
+      spell: updatedSpell,
+      editing: false,
+      nome: updatedSpell.nome,
+      formulaDano: updatedSpell.formulaDano || '',
+      descricao: updatedSpell.descricao || '',
+    });
+  };
 
   const updateField = <K extends keyof CharacterSheet>(field: K, value: CharacterSheet[K]) => {
     onUpdateSheet({
@@ -215,10 +370,12 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
       nivel: Number(newSpellLevel) || 0,
       preparada: true,
       formulaDano: newSpellDamage.trim() || undefined,
+      descricao: newSpellDesc.trim() || undefined,
     };
     updateField('magias', [...sheet.magias, sp]);
     setNewSpellName('');
     setNewSpellDamage('');
+    setNewSpellDesc('');
   };
 
   const handleLosslessAppearanceUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -268,39 +425,94 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
             </label>
 
             <div className="flex-1 min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="text"
-                  aria-label="Nome do Personagem"
-                  value={sheet.nomePersonagem}
-                  onChange={(e) => updateField('nomePersonagem', e.target.value)}
-                  className="text-xl font-bold text-[#E8E1D2] bg-transparent border-b border-transparent hover:border-[#373126] focus:border-[#C4A657] focus:outline-none"
-                  style={{ fontFamily: 'Cinzel, serif' }}
-                />
-                <span className="text-xs text-[#989080] font-mono">· DUNGEONS & DRAGONS 5E</span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <input
+                    type="text"
+                    aria-label="Nome do Personagem"
+                    value={sheet.nomePersonagem}
+                    onChange={(e) => updateField('nomePersonagem', e.target.value)}
+                    className="text-xl font-bold text-[#E8E1D2] bg-transparent border-b border-transparent hover:border-[#373126] focus:border-[#C4A657] focus:outline-none"
+                    style={{ fontFamily: 'Cinzel, serif' }}
+                  />
+                  <span className="text-xs text-[#989080] font-mono">· DUNGEONS & DRAGONS 5E</span>
+                </div>
+
+                {/* Dedicated LVL box with automatic D&D 5e progression */}
+                <div
+                  className="flex items-center gap-2 bg-[#100F0D] border border-[#C4A657]/60 rounded-xl px-2.5 py-1 shrink-0"
+                  data-testid="sheet-level-control"
+                  title="Aumentar ou diminuir o nível ajusta automaticamente Proficiência, Dados de Vida, PV (média 5e) e Espaços de Magia"
+                >
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#E3CB80]">
+                    Nível (LVL)
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleLevelChange((sheet.nivel || 1) - 1)}
+                      disabled={(sheet.nivel || 1) <= 1}
+                      aria-label="Diminuir nível"
+                      data-testid="sheet-level-dec"
+                      className="w-6 h-6 rounded-md bg-[#2C281F] hover:bg-[#373126] disabled:opacity-40 border border-[#373126] text-[#E8E1D2] flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <Minus className="w-3 h-3" />
+                    </button>
+                    <input
+                      type="number"
+                      min={1}
+                      max={20}
+                      aria-label="Nível do Personagem"
+                      data-testid="sheet-level-input"
+                      value={sheet.nivel || 1}
+                      onChange={(e) => {
+                        const raw = parseInt(e.target.value, 10);
+                        if (!Number.isNaN(raw)) {
+                          handleLevelChange(raw);
+                        }
+                      }}
+                      className="w-10 text-center text-sm font-bold font-mono tabular-nums text-[#E3CB80] bg-[#211E18] border border-[#C4A657]/50 rounded-md py-0.5 focus:outline-none focus:border-[#E3CB80] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleLevelChange((sheet.nivel || 1) + 1)}
+                      disabled={(sheet.nivel || 1) >= 20}
+                      aria-label="Aumentar nível"
+                      data-testid="sheet-level-inc"
+                      className="w-6 h-6 rounded-md bg-[#C4A657] hover:bg-[#E3CB80] disabled:opacity-40 text-[#100F0D] flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <Plus className="w-3 h-3" />
+                    </button>
+                  </div>
+                  <span className="text-[10px] font-mono text-[#989080] pl-1 border-l border-[#373126]">
+                    Prof <span className="text-[#E3CB80] font-bold">+{sheet.bonusProficiencia}</span>
+                  </span>
+                </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-7 gap-2 mt-1.5 text-xs">
-                <div>
-                  <span className="text-[10px] text-[#989080] block">CLASSE E NÍVEL</span>
-                  <input
-                    type="text"
-                    aria-label="Classe e Nível"
-                    value={sheet.classeNivel}
-                    onChange={(e) => updateField('classeNivel', e.target.value)}
-                    className="bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded px-2 py-0.5 text-[#E8E1D2] w-full focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <span className="text-[10px] text-[#E3CB80] font-semibold block">SUBCLASSE</span>
-                  <input
-                    type="text"
-                    aria-label="Subclasse"
-                    placeholder="Ex: Evocação, Campeão..."
-                    value={sheet.subclasse || ''}
-                    onChange={(e) => updateField('subclasse', e.target.value)}
-                    className="bg-[#100F0D] border border-[#C4A657]/50 focus:border-[#E3CB80] rounded px-2 py-0.5 text-[#E3CB80] placeholder-[#989080] w-full focus:outline-none"
-                  />
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2 mt-2 text-xs">
+                <div className="col-span-2 sm:col-span-2 lg:col-span-2">
+                  <span className="text-[10px] text-[#E3CB80] font-semibold block">
+                    CLASSE E SUBCLASSE
+                  </span>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      aria-label="Classe"
+                      placeholder="Classe"
+                      value={sheet.classeNivel}
+                      onChange={(e) => updateField('classeNivel', e.target.value)}
+                      className="bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded px-2 py-0.5 text-[#E8E1D2] placeholder-[#989080] w-[42%] min-w-0 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      aria-label="Subclasse"
+                      placeholder="Subclasse"
+                      value={sheet.subclasse || ''}
+                      onChange={(e) => updateField('subclasse', e.target.value)}
+                      className="bg-[#100F0D] border border-[#C4A657]/40 focus:border-[#E3CB80] rounded px-2 py-0.5 text-[#E3CB80] placeholder-[#989080] w-[58%] min-w-0 focus:outline-none"
+                    />
+                  </div>
                 </div>
                 <div>
                   <span className="text-[10px] text-[#989080] block">ANTECEDENTE</span>
@@ -321,7 +533,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                   />
                 </div>
                 <div>
-                  <span className="text-[10px] text-[#989080] block">RAÇA</span>
+                  <span className="text-[10px] text-[#989080] block">ESPÉCIE / RAÇA</span>
                   <input
                     type="text"
                     value={sheet.raca}
@@ -344,7 +556,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                     type="number"
                     value={sheet.experiencia}
                     onChange={(e) => updateField('experiencia', Number(e.target.value) || 0)}
-                    className="bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded px-2 py-0.5 text-[#E8E1D2] font-mono tabular-nums w-full focus:outline-none"
+                    className="bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded px-2 py-0.5 text-[#E8E1D2] font-mono tabular-nums w-full focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   />
                 </div>
               </div>
@@ -393,6 +605,17 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
               >
                 <ScrollText className="w-3.5 h-3.5" />
                 3. Grimório & Magias
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivePage('features')}
+                data-testid="sheet-tab-features"
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+                  activePage === 'features' ? 'bg-[#C4A657] text-[#100F0D]' : 'text-[#989080] hover:text-[#E8E1D2]'
+                }`}
+              >
+                <Award className="w-3.5 h-3.5" />
+                4. Habilidades & Talentos
               </button>
             </div>
 
@@ -606,7 +829,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                       </div>
                       <span className="text-[10px] text-[#989080]">Chat / GM</span>
                     </div>
-                    <div className="space-y-1 max-h-[340px] overflow-y-auto pr-1">
+                    <div className="space-y-1" data-testid="sheet-skills-list">
                       {DND_SKILLS.map((skill) => {
                         const isProf = Boolean(sheet.periciasProficiencia[skill.key]);
                         const isExp = Boolean(sheet.periciasEspecializacao?.[skill.key]);
@@ -1055,14 +1278,27 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
 
                 {/* SISTEMA DE MACROS CUSTOMIZÁVEIS */}
                 <div className="bg-[#2C281F] border border-[#C4A657]/40 rounded-xl p-3.5">
-                  <div className="flex items-center justify-between mb-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-[#E3CB80] flex items-center gap-1.5">
                       <Zap className="w-3.5 h-3.5 text-[#C4A657]" />
                       Macros Customizáveis de Habilidades
                     </h3>
                     <span className="text-[10px] font-mono text-[#989080]">
-                      Aceita {'{iniciativa}'}, {'{forca_mod}'}, {'{proficiencia}'}
+                      Aceita {'{lvl}'}, {'{iniciativa}'}, {'{proficiencia}'} e mods
                     </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1 mb-2.5" data-testid="macro-var-chips">
+                    {MACRO_QUICK_VARS.map((token) => (
+                      <button
+                        key={token}
+                        type="button"
+                        onClick={() => setNewMacroFormula((prev) => `${prev}${prev && !prev.endsWith('+') && !prev.endsWith(' ') ? '+' : ''}${token}`)}
+                        className="px-1.5 py-0.5 rounded bg-[#100F0D] border border-[#373126] hover:border-[#C4A657] text-[10px] font-mono text-[#E3CB80] hover:bg-[#373126] transition-colors cursor-pointer"
+                        title={`Inserir ${token} na fórmula da macro`}
+                      >
+                        {token}
+                      </button>
+                    ))}
                   </div>
 
                   <div className="space-y-2 mb-3">
@@ -1178,115 +1414,51 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                 </div>
               </div>
 
-              {/* Column 3 (4 cols): Token Vision/Light, Personality, Coins, Inventory, & Features */}
+              {/* Column 3 (4 cols): Traço da Espécie, Idiomas, Moedas & Inventário, Personalidade */}
               <div className="lg:col-span-4 space-y-4">
-                {/* Dynamic Token Vision & Light Configuration */}
-                <div className="bg-[#2C281F] border border-[#C4A657]/40 rounded-xl p-3.5">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#E3CB80] mb-2">
-                    Visão (Exclusiva) & Luz de Tocha (Pública) na Névoa
-                  </h3>
-                  <div className="grid grid-cols-2 gap-3 text-xs">
-                    <div>
-                      <label className="text-[#989080] block mb-1">
-                        Visão Pessoal (Só Você Vê)
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={24}
-                        value={sheet.visaoAlcanceQuadrados}
-                        onChange={(e) => updateField('visaoAlcanceQuadrados', Number(e.target.value))}
-                        className="w-full px-2.5 py-1.5 font-mono tabular-nums bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded text-[#E8E1D2] focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[#989080] block mb-1">
-                        Luz / Tocha (Todos Veem)
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={24}
-                        value={sheet.luzAlcanceQuadrados}
-                        onChange={(e) => updateField('luzAlcanceQuadrados', Number(e.target.value))}
-                        className="w-full px-2.5 py-1.5 font-mono tabular-nums bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded text-[#E3CB80] focus:outline-none"
-                      />
-                    </div>
+                {/* Traço da Espécie */}
+                <div
+                  className="bg-[#2C281F] border border-[#373126] rounded-xl p-3.5 space-y-2"
+                  data-testid="sheet-species-traits-section"
+                >
+                  <div className="flex items-center justify-between">
+                    <label
+                      htmlFor="sheet-traco-especie"
+                      className="text-xs font-bold uppercase tracking-wider text-[#E3CB80]"
+                    >
+                      Traço da Espécie
+                    </label>
+                    <span className="text-[10px] text-[#989080]">{sheet.raca || 'Espécie'}</span>
                   </div>
+                  <textarea
+                    id="sheet-traco-especie"
+                    rows={4}
+                    placeholder="Anote os traços, sentidos e habilidades naturais da sua espécie..."
+                    value={sheet.tracoEspecie || ''}
+                    onChange={(e) => updateField('tracoEspecie', e.target.value)}
+                    className="w-full p-2.5 text-xs bg-[#100F0D] border border-[#373126] rounded-lg text-[#E8E1D2] placeholder-[#989080] focus:outline-none focus:border-[#C4A657] leading-relaxed"
+                  />
                 </div>
 
-                {/* 2 ESPAÇOS DEDICADOS: SOBRE A CLASSE & SOBRE A SUBCLASSE */}
+                {/* Idiomas */}
                 <div
-                  className="bg-[#2C281F] border border-[#C4A657]/40 rounded-xl p-3.5 space-y-3"
-                  data-testid="sheet-class-subclass-section"
+                  className="bg-[#2C281F] border border-[#373126] rounded-xl p-3.5 space-y-2"
+                  data-testid="sheet-languages-section"
                 >
-                  <div className="flex items-center justify-between border-b border-[#373126] pb-2">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#E3CB80]">
-                      Classe & Subclasse (D&D 5e)
-                    </h3>
-                    <span className="text-[10px] font-mono text-[#989080]">
-                      {sheet.classeNivel}
-                      {sheet.subclasse ? ` · ${sheet.subclasse}` : ''}
-                    </span>
-                  </div>
-
-                  {/* Espaço 1: Sobre a Classe */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <label
-                        htmlFor="sheet-sobre-classe"
-                        className="text-[10px] font-bold uppercase tracking-wider text-[#E8E1D2]"
-                      >
-                        1. Sobre a Classe ({sheet.classeNivel || 'Classe'})
-                      </label>
-                      <input
-                        type="text"
-                        aria-label="Nome da Classe e Nível"
-                        placeholder="Ex: Guerreiro 5"
-                        value={sheet.classeNivel}
-                        onChange={(e) => updateField('classeNivel', e.target.value)}
-                        className="w-36 px-2 py-0.5 text-[11px] bg-[#100F0D] border border-[#373126] rounded text-[#E8E1D2] placeholder-[#989080] focus:outline-none focus:border-[#C4A657]"
-                      />
-                    </div>
-                    <textarea
-                      id="sheet-sobre-classe"
-                      aria-label="Sobre a Classe"
-                      rows={3}
-                      placeholder="Anote aqui as características, proficiências, recursos e habilidades principais da sua Classe..."
-                      value={sheet.sobreClasse || ''}
-                      onChange={(e) => updateField('sobreClasse', e.target.value)}
-                      className="w-full p-2 text-xs bg-[#100F0D] border border-[#373126] rounded-lg text-[#E8E1D2] placeholder-[#989080] focus:outline-none focus:border-[#C4A657]"
-                    />
-                  </div>
-
-                  {/* Espaço 2: Sobre a Subclasse */}
-                  <div className="space-y-1.5 pt-2 border-t border-[#373126]">
-                    <div className="flex items-center justify-between gap-2">
-                      <label
-                        htmlFor="sheet-sobre-subclasse"
-                        className="text-[10px] font-bold uppercase tracking-wider text-[#E3CB80]"
-                      >
-                        2. Sobre a Subclasse ({sheet.subclasse || 'Subclasse'})
-                      </label>
-                      <input
-                        type="text"
-                        aria-label="Nome da Subclasse"
-                        placeholder="Ex: Mestre de Batalha"
-                        value={sheet.subclasse || ''}
-                        onChange={(e) => updateField('subclasse', e.target.value)}
-                        className="w-36 px-2 py-0.5 text-[11px] bg-[#100F0D] border border-[#C4A657]/50 rounded text-[#E3CB80] placeholder-[#989080] focus:outline-none focus:border-[#E3CB80]"
-                      />
-                    </div>
-                    <textarea
-                      id="sheet-sobre-subclasse"
-                      aria-label="Sobre a Subclasse"
-                      rows={3}
-                      placeholder="Anote aqui o arquétipo, tradição arcana, juramento ou círculo e as habilidades da sua Subclasse..."
-                      value={sheet.sobreSubclasse || ''}
-                      onChange={(e) => updateField('sobreSubclasse', e.target.value)}
-                      className="w-full p-2 text-xs bg-[#100F0D] border border-[#373126] rounded-lg text-[#E8E1D2] placeholder-[#989080] focus:outline-none focus:border-[#C4A657]"
-                    />
-                  </div>
+                  <label
+                    htmlFor="sheet-idiomas"
+                    className="text-xs font-bold uppercase tracking-wider text-[#E3CB80] block"
+                  >
+                    Idiomas
+                  </label>
+                  <textarea
+                    id="sheet-idiomas"
+                    rows={3}
+                    placeholder="Ex: Comum, Élfico, Dracônico, Anão..."
+                    value={sheet.idiomasProficiencias}
+                    onChange={(e) => updateField('idiomasProficiencias', e.target.value)}
+                    className="w-full p-2.5 text-xs bg-[#100F0D] border border-[#373126] rounded-lg text-[#E8E1D2] placeholder-[#989080] focus:outline-none focus:border-[#C4A657] leading-relaxed"
+                  />
                 </div>
 
                 {/* Moedas (PC, PP, PE, PO, PL) & Equipamento */}
@@ -1294,14 +1466,19 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                   <h3 className="text-xs font-bold uppercase tracking-wider text-[#E3CB80] mb-2">
                     Moedas e Inventário
                   </h3>
-                  <div className="grid grid-cols-5 gap-1.5 mb-3">
+                  <div className="grid grid-cols-5 gap-1.5 mb-3" data-testid="sheet-coins-grid">
                     {(['pc', 'pp', 'pe', 'po', 'pl'] as const).map((coin) => (
-                      <div key={coin} className="bg-[#100F0D] border border-[#373126] rounded p-1.5 text-center">
-                        <span className="text-[10px] font-bold uppercase text-[#C4A657] block">
+                      <div
+                        key={coin}
+                        className="bg-[#100F0D] border border-[#373126] rounded-lg py-2 px-1 flex flex-col items-center justify-center gap-0.5"
+                      >
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#C4A657] leading-none text-center">
                           {coin.toUpperCase()}
                         </span>
                         <input
                           type="number"
+                          min={0}
+                          inputMode="numeric"
                           aria-label={`Moedas ${coin.toUpperCase()}`}
                           value={sheet.moedas[coin]}
                           onChange={(e) =>
@@ -1310,7 +1487,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                               [coin]: Number(e.target.value) || 0,
                             })
                           }
-                          className="w-full text-center text-xs font-mono tabular-nums text-[#E8E1D2] bg-transparent focus:outline-none"
+                          className="w-full px-0 text-center text-sm font-bold font-mono tabular-nums leading-none text-[#E8E1D2] bg-transparent focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                         />
                       </div>
                     ))}
@@ -1388,17 +1565,6 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                       rows={2}
                       value={sheet.ideais}
                       onChange={(e) => updateField('ideais', e.target.value)}
-                      className="w-full p-2 text-xs bg-[#100F0D] border border-[#373126] rounded text-[#E8E1D2] focus:outline-none focus:border-[#C4A657]"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] font-bold uppercase text-[#989080] block mb-1">
-                      Características, Talentos & Idiomas
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={sheet.caracteristicasHabilidades}
-                      onChange={(e) => updateField('caracteristicasHabilidades', e.target.value)}
                       className="w-full p-2 text-xs bg-[#100F0D] border border-[#373126] rounded text-[#E8E1D2] focus:outline-none focus:border-[#C4A657]"
                     />
                   </div>
@@ -1581,45 +1747,57 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
               {/* Add Spell Form */}
               <form
                 onSubmit={handleAddSpell}
-                className="flex flex-wrap items-center gap-2 bg-[#2C281F] border border-[#373126] rounded-xl p-3"
+                className="bg-[#2C281F] border border-[#373126] rounded-xl p-3 space-y-2"
               >
-                <input
-                  type="text"
-                  placeholder="Nome da Magia (ex: Onda do Trovão, Velocidade, Shield)"
-                  value={newSpellName}
-                  onChange={(e) => setNewSpellName(e.target.value)}
-                  className="flex-1 min-w-[200px] px-3 py-1.5 text-xs bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-lg text-[#E8E1D2] placeholder-[#989080] focus:outline-none"
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    placeholder="Nome da Magia (ex: Onda do Trovão, Velocidade, Shield)"
+                    value={newSpellName}
+                    onChange={(e) => setNewSpellName(e.target.value)}
+                    data-testid="new-spell-name"
+                    className="flex-1 min-w-[200px] px-3 py-1.5 text-xs bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-lg text-[#E8E1D2] placeholder-[#989080] focus:outline-none"
+                  />
+                  <select
+                    value={newSpellLevel}
+                    onChange={(e) => setNewSpellLevel(Number(e.target.value))}
+                    className="px-3 py-1.5 text-xs bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-lg text-[#E8E1D2] focus:outline-none"
+                  >
+                    <option value={0}>0 — Truque (Cantrip)</option>
+                    {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((lvl) => (
+                      <option key={lvl} value={lvl}>
+                        {lvl}º Círculo
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    placeholder="Dano opcional (ex: 3d6)"
+                    value={newSpellDamage}
+                    onChange={(e) => setNewSpellDamage(e.target.value)}
+                    className="w-36 px-3 py-1.5 text-xs font-mono bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-lg text-[#E8E1D2] placeholder-[#989080] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    data-testid="add-spell-btn"
+                    className="px-4 py-1.5 bg-[#C4A657] hover:bg-[#E3CB80] text-[#100F0D] text-xs font-bold rounded-lg cursor-pointer"
+                  >
+                    + Adicionar Magia
+                  </button>
+                </div>
+                <textarea
+                  rows={2}
+                  placeholder="Descrição da magia (efeito, duração, salvaguarda, alcance)..."
+                  value={newSpellDesc}
+                  onChange={(e) => setNewSpellDesc(e.target.value)}
+                  data-testid="new-spell-desc"
+                  className="w-full px-3 py-1.5 text-xs bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-lg text-[#E8E1D2] placeholder-[#989080] focus:outline-none"
                 />
-                <select
-                  value={newSpellLevel}
-                  onChange={(e) => setNewSpellLevel(Number(e.target.value))}
-                  className="px-3 py-1.5 text-xs bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-lg text-[#E8E1D2] focus:outline-none"
-                >
-                  <option value={0}>0 — Truque (Cantrip)</option>
-                  {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((lvl) => (
-                    <option key={lvl} value={lvl}>
-                      {lvl}º Círculo
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  placeholder="Dano opcional (ex: 3d6)"
-                  value={newSpellDamage}
-                  onChange={(e) => setNewSpellDamage(e.target.value)}
-                  className="w-36 px-3 py-1.5 text-xs font-mono bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-lg text-[#E8E1D2] placeholder-[#989080] focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  className="px-4 py-1.5 bg-[#C4A657] hover:bg-[#E3CB80] text-[#100F0D] text-xs font-bold rounded-lg cursor-pointer"
-                >
-                  + Adicionar Magia
-                </button>
               </form>
 
               {/* Spell Levels Grid (0 to 9) */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {[0, 1, 2, 3, 4, 5].map((lvl) => {
+                {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((lvl) => {
                   const spellsAtLevel = sheet.magias.filter((m) => m.nivel === lvl);
                   const slots = sheet.espacosMagia?.[lvl] || { total: 0, usados: 0 };
                   return (
@@ -1646,7 +1824,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                                     [lvl]: { ...slots, usados: Number(e.target.value) || 0 },
                                   })
                                 }
-                                className="w-8 text-center bg-[#100F0D] border border-[#373126] rounded text-[#E3CB80]"
+                                className="w-8 text-center bg-[#100F0D] border border-[#373126] rounded text-[#E3CB80] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                               />
                               <span>/</span>
                               <input
@@ -1660,7 +1838,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                                     [lvl]: { ...slots, total: Number(e.target.value) || 0 },
                                   })
                                 }
-                                className="w-8 text-center bg-[#100F0D] border border-[#373126] rounded text-[#E8E1D2]"
+                                className="w-8 text-center bg-[#100F0D] border border-[#373126] rounded text-[#E8E1D2] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                               />
                             </div>
                           )}
@@ -1675,10 +1853,32 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                               key={sp.id}
                               className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#100F0D] border border-[#373126] text-xs"
                             >
-                              <div className="truncate">
-                                <span className="font-medium text-[#E8E1D2]">{sp.nome}</span>
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="font-medium text-[#E8E1D2] truncate">{sp.nome}</span>
+                                <button
+                                  type="button"
+                                  data-testid={`spell-info-btn-${sp.id}`}
+                                  onClick={() =>
+                                    setSpellViewer({
+                                      spell: sp,
+                                      editing: false,
+                                      nome: sp.nome,
+                                      formulaDano: sp.formulaDano || '',
+                                      descricao: sp.descricao || '',
+                                    })
+                                  }
+                                  title={sp.descricao ? 'Ver descrição da magia' : 'Adicionar descrição da magia'}
+                                  aria-label={`Ver descrição de ${sp.nome}`}
+                                  className={`w-5 h-5 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 border transition-colors cursor-pointer ${
+                                    sp.descricao
+                                      ? 'bg-[#C4A657]/20 border-[#C4A657] text-[#E3CB80] hover:bg-[#C4A657] hover:text-[#100F0D]'
+                                      : 'bg-[#211E18] border-[#373126] text-[#989080] hover:border-[#C4A657] hover:text-[#E3CB80]'
+                                  }`}
+                                >
+                                  !
+                                </button>
                                 {sp.formulaDano && (
-                                  <span className="ml-2 font-mono text-[#843F3A]">({sp.formulaDano})</span>
+                                  <span className="font-mono text-[#843F3A] shrink-0">({sp.formulaDano})</span>
                                 )}
                               </div>
                               <div className="flex items-center gap-1 shrink-0">
@@ -1693,7 +1893,9 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                                       danoFormula: sp.formulaDano,
                                       tipoDano: 'Mágico',
                                       privadoMestre: rollPrivateDefault,
-                                      detalhesTexto: `CD do TR ${spellDC} (${ABILITY_LABELS[sheet.habilidadeChaveConjuracao].sigla})`,
+                                      detalhesTexto: sp.descricao
+                                        ? `CD ${spellDC} (${ABILITY_LABELS[sheet.habilidadeChaveConjuracao].sigla}) · ${sp.descricao}`
+                                        : `CD do TR ${spellDC} (${ABILITY_LABELS[sheet.habilidadeChaveConjuracao].sigla})`,
                                     })
                                   }
                                   className="px-2 py-0.5 rounded bg-[#C4A657]/20 hover:bg-[#C4A657] text-[#E3CB80] hover:text-[#100F0D] border border-[#C4A657]/50 text-[11px] font-semibold cursor-pointer"
@@ -1709,6 +1911,7 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                                     )
                                   }
                                   className="text-[#989080] hover:text-[#843F3A] cursor-pointer"
+                                  aria-label={`Remover magia ${sp.nome}`}
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -1723,8 +1926,416 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
               </div>
             </div>
           )}
+
+          {/* PAGE 4: HABILIDADES & TALENTOS */}
+          {activePage === 'features' && (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5" data-testid="sheet-features-page">
+              {FEATURE_CATEGORIES.map((cat) => {
+                const items = sheet[cat.key] || [];
+                return (
+                  <div
+                    key={cat.key}
+                    data-testid={`feature-section-${cat.key}`}
+                    className="bg-[#2C281F] border border-[#373126] rounded-xl p-4 flex flex-col gap-3"
+                  >
+                    <div className="flex items-start justify-between gap-2 border-b border-[#373126] pb-2.5">
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-bold uppercase tracking-wider text-[#E3CB80]">
+                          {cat.title}
+                        </h3>
+                        <p className="text-[11px] text-[#989080] mt-0.5">{cat.subtitle}</p>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid={`feature-add-btn-${cat.key}`}
+                        aria-label={`Adicionar em ${cat.title}`}
+                        title={`Adicionar ${cat.title}`}
+                        onClick={() =>
+                          setFeatureEditor({
+                            category: cat.key,
+                            editingId: null,
+                            nome: '',
+                            descricao: '',
+                          })
+                        }
+                        className="w-8 h-8 rounded-lg bg-[#C4A657] hover:bg-[#E3CB80] text-[#100F0D] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    {items.length === 0 ? (
+                      <p className="text-xs text-[#989080] italic py-4 text-center border border-dashed border-[#373126] rounded-lg">
+                        {cat.emptyText}
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {items.map((item) => (
+                          <div
+                            key={item.id}
+                            data-testid={`feature-row-${item.id}`}
+                            className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#100F0D] border border-[#373126] hover:border-[#C4A657]/50 transition-colors"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-xs font-semibold text-[#E8E1D2] truncate">
+                                {item.nome}
+                              </span>
+                              <button
+                                type="button"
+                                data-testid={`feature-info-btn-${item.id}`}
+                                aria-label={`Ver descrição de ${item.nome}`}
+                                title="Ver descrição"
+                                onClick={() =>
+                                  setFeatureViewer({
+                                    category: cat.key,
+                                    entry: item,
+                                  })
+                                }
+                                className="w-5 h-5 rounded-full bg-[#C4A657]/20 hover:bg-[#C4A657] border border-[#C4A657] text-[#E3CB80] hover:text-[#100F0D] text-[11px] font-bold flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                              >
+                                !
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteFeature(cat.key, item.id)}
+                              aria-label={`Remover ${item.nome}`}
+                              className="text-[#989080] hover:text-[#843F3A] shrink-0 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
+
+      {/* Modal: Criar / Editar Habilidade ou Talento */}
+      {featureEditor && (() => {
+        const meta = FEATURE_CATEGORIES.find((c) => c.key === featureEditor.category)!;
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-[#100F0D]/80 flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={featureEditor.editingId ? `Editar ${meta.title}` : `Nova ${meta.title}`}
+            data-testid="feature-editor-modal"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setFeatureEditor(null);
+            }}
+          >
+            <form
+              onSubmit={handleSaveFeature}
+              className="w-full max-w-md bg-[#211E18] border border-[#C4A657]/60 rounded-2xl shadow-2xl overflow-hidden"
+            >
+              <div className="bg-[#2C281F] border-b border-[#373126] px-4 py-3 flex items-center justify-between">
+                <h4 className="text-sm font-bold text-[#E3CB80] uppercase tracking-wider">
+                  {featureEditor.editingId ? `Editar · ${meta.title}` : `Adicionar · ${meta.title}`}
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => setFeatureEditor(null)}
+                  className="text-[#989080] hover:text-[#E8E1D2] cursor-pointer"
+                  aria-label="Fechar janela"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-4 space-y-3">
+                <div>
+                  <label className="text-[11px] font-bold uppercase text-[#989080] block mb-1">
+                    Nome da Habilidade
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    autoFocus
+                    data-testid="feature-editor-name"
+                    placeholder={meta.namePlaceholder}
+                    value={featureEditor.nome}
+                    onChange={(e) =>
+                      setFeatureEditor({ ...featureEditor, nome: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-sm bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-lg text-[#E8E1D2] placeholder-[#989080] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold uppercase text-[#989080] block mb-1">
+                    Descrição
+                  </label>
+                  <textarea
+                    rows={5}
+                    data-testid="feature-editor-desc"
+                    placeholder={meta.descPlaceholder}
+                    value={featureEditor.descricao}
+                    onChange={(e) =>
+                      setFeatureEditor({ ...featureEditor, descricao: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-xs bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-lg text-[#E8E1D2] placeholder-[#989080] focus:outline-none leading-relaxed"
+                  />
+                </div>
+              </div>
+              <div className="bg-[#2C281F] border-t border-[#373126] px-4 py-3 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setFeatureEditor(null)}
+                  className="px-3 py-1.5 rounded-lg bg-[#100F0D] border border-[#373126] text-xs font-semibold text-[#989080] hover:text-[#E8E1D2] cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  data-testid="feature-editor-save"
+                  className="px-4 py-1.5 rounded-lg bg-[#C4A657] hover:bg-[#E3CB80] text-xs font-bold text-[#100F0D] cursor-pointer"
+                >
+                  Salvar
+                </button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
+
+      {/* Modal: Visualizar Descrição de Habilidade ou Talento (!) */}
+      {featureViewer && (() => {
+        const meta = FEATURE_CATEGORIES.find((c) => c.key === featureViewer.category)!;
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-[#100F0D]/80 flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={featureViewer.entry.nome}
+            data-testid="feature-viewer-modal"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setFeatureViewer(null);
+            }}
+          >
+            <div className="w-full max-w-md bg-[#211E18] border border-[#C4A657]/60 rounded-2xl shadow-2xl overflow-hidden">
+              <div className="bg-[#2C281F] border-b border-[#373126] px-4 py-3 flex items-start justify-between gap-2">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#989080] block">
+                    {meta.title}
+                  </span>
+                  <h4 className="text-base font-bold text-[#E3CB80] mt-0.5">
+                    {featureViewer.entry.nome}
+                  </h4>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFeatureViewer(null)}
+                  className="text-[#989080] hover:text-[#E8E1D2] cursor-pointer"
+                  aria-label="Fechar descrição"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-4">
+                {featureViewer.entry.descricao ? (
+                  <p className="text-sm text-[#E8E1D2] leading-relaxed whitespace-pre-wrap">
+                    {featureViewer.entry.descricao}
+                  </p>
+                ) : (
+                  <p className="text-xs text-[#989080] italic">
+                    Nenhuma descrição informada. Clique em Editar para adicionar os detalhes.
+                  </p>
+                )}
+              </div>
+              <div className="bg-[#2C281F] border-t border-[#373126] px-4 py-3 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleDeleteFeature(featureViewer.category, featureViewer.entry.id)}
+                  className="px-3 py-1.5 rounded-lg bg-[#843F3A]/25 hover:bg-[#843F3A] border border-[#843F3A]/60 text-xs font-semibold text-[#E8E1D2] flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Excluir
+                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const { category, entry } = featureViewer;
+                      setFeatureViewer(null);
+                      setFeatureEditor({
+                        category,
+                        editingId: entry.id,
+                        nome: entry.nome,
+                        descricao: entry.descricao,
+                      });
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-[#100F0D] border border-[#C4A657]/50 hover:border-[#E3CB80] text-xs font-semibold text-[#E3CB80] flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    Editar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFeatureViewer(null)}
+                    className="px-4 py-1.5 rounded-lg bg-[#C4A657] hover:bg-[#E3CB80] text-xs font-bold text-[#100F0D] cursor-pointer"
+                  >
+                    Fechar
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Modal: Visualizar / Editar Descrição de Magia (!) */}
+      {spellViewer && (
+        <div
+          className="fixed inset-0 z-50 bg-[#100F0D]/80 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Magia: ${spellViewer.spell.nome}`}
+          data-testid="spell-viewer-modal"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSpellViewer(null);
+          }}
+        >
+          {spellViewer.editing ? (
+            <form
+              onSubmit={handleSaveSpellDetail}
+              className="w-full max-w-md bg-[#211E18] border border-[#C4A657]/60 rounded-2xl shadow-2xl overflow-hidden"
+            >
+              <div className="bg-[#2C281F] border-b border-[#373126] px-4 py-3 flex items-center justify-between">
+                <h4 className="text-sm font-bold text-[#E3CB80] uppercase tracking-wider">
+                  Editar Magia
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => setSpellViewer(null)}
+                  className="text-[#989080] hover:text-[#E8E1D2] cursor-pointer"
+                  aria-label="Fechar"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-4 space-y-3">
+                <div>
+                  <label className="text-[11px] font-bold uppercase text-[#989080] block mb-1">
+                    Nome
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={spellViewer.nome}
+                    onChange={(e) => setSpellViewer({ ...spellViewer, nome: e.target.value })}
+                    className="w-full px-3 py-2 text-sm bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-lg text-[#E8E1D2] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold uppercase text-[#989080] block mb-1">
+                    Fórmula de Dano (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ex: 3d6, 8d6"
+                    value={spellViewer.formulaDano}
+                    onChange={(e) =>
+                      setSpellViewer({ ...spellViewer, formulaDano: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-xs font-mono bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-lg text-[#E8E1D2] placeholder-[#989080] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold uppercase text-[#989080] block mb-1">
+                    Descrição da Magia
+                  </label>
+                  <textarea
+                    rows={5}
+                    placeholder="Descreva os efeitos, alcance, duração e salvaguarda da magia..."
+                    value={spellViewer.descricao}
+                    onChange={(e) =>
+                      setSpellViewer({ ...spellViewer, descricao: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-xs bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-lg text-[#E8E1D2] placeholder-[#989080] focus:outline-none leading-relaxed"
+                  />
+                </div>
+              </div>
+              <div className="bg-[#2C281F] border-t border-[#373126] px-4 py-3 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSpellViewer({ ...spellViewer, editing: false })}
+                  className="px-3 py-1.5 rounded-lg bg-[#100F0D] border border-[#373126] text-xs font-semibold text-[#989080] hover:text-[#E8E1D2] cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 rounded-lg bg-[#C4A657] hover:bg-[#E3CB80] text-xs font-bold text-[#100F0D] cursor-pointer"
+                >
+                  Salvar
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="w-full max-w-md bg-[#211E18] border border-[#C4A657]/60 rounded-2xl shadow-2xl overflow-hidden">
+              <div className="bg-[#2C281F] border-b border-[#373126] px-4 py-3 flex items-start justify-between gap-2">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#989080] block">
+                    {spellViewer.spell.nivel === 0
+                      ? 'Truque'
+                      : `${spellViewer.spell.nivel}º Círculo`}
+                    {spellViewer.spell.escola ? ` · ${spellViewer.spell.escola}` : ''}
+                    {spellViewer.spell.alcance ? ` · Alcance: ${spellViewer.spell.alcance}` : ''}
+                  </span>
+                  <h4 className="text-base font-bold text-[#E3CB80] mt-0.5">
+                    {spellViewer.spell.nome}
+                    {spellViewer.spell.formulaDano && (
+                      <span className="ml-2 text-xs font-mono text-[#843F3A]">
+                        ({spellViewer.spell.formulaDano})
+                      </span>
+                    )}
+                  </h4>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSpellViewer(null)}
+                  className="text-[#989080] hover:text-[#E8E1D2] cursor-pointer"
+                  aria-label="Fechar"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-4">
+                {spellViewer.spell.descricao ? (
+                  <p className="text-sm text-[#E8E1D2] leading-relaxed whitespace-pre-wrap">
+                    {spellViewer.spell.descricao}
+                  </p>
+                ) : (
+                  <p className="text-xs text-[#989080] italic">
+                    Nenhuma descrição registrada para esta magia. Clique em Editar para adicionar.
+                  </p>
+                )}
+              </div>
+              <div className="bg-[#2C281F] border-t border-[#373126] px-4 py-3 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSpellViewer({ ...spellViewer, editing: true })}
+                  className="px-3 py-1.5 rounded-lg bg-[#100F0D] border border-[#C4A657]/50 hover:border-[#E3CB80] text-xs font-semibold text-[#E3CB80] flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  Editar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSpellViewer(null)}
+                  className="px-4 py-1.5 rounded-lg bg-[#C4A657] hover:bg-[#E3CB80] text-xs font-bold text-[#100F0D] cursor-pointer"
+                >
+                  Fechar
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };

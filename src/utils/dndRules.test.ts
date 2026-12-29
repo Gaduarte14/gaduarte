@@ -900,5 +900,72 @@ test('sanitizeLegacyCampaignState strips legacy demo walls, Thorin, Krag, and Br
   assert.equal(secondPass.didChange, false);
 });
 
+test('Character level macro variables ({lvl}, {level}, {nivel}) interpolate correctly', async () => {
+  const { interpolateSheetVariables } = await import('./dndRules.ts');
+  const lvlSheet = { ...mockSheet, nivel: 9 };
+  assert.equal(interpolateSheetVariables('1d20+{lvl}', lvlSheet), '1d20+9');
+  assert.equal(interpolateSheetVariables('1d10+{level}', lvlSheet), '1d10+9');
+  assert.equal(interpolateSheetVariables('1d8+{nivel}', lvlSheet), '1d8+9');
+});
 
+test('applyLevelChangeToSheet scales proficiency, hit dice, average HP, and spell slots per D&D 5e rules', async () => {
+  const { applyLevelChangeToSheet, getFullCasterSpellSlots } = await import('./dndRules.ts');
 
+  // Elara: Mago 8 (d6, CON 8 -> mod -1, avg HP/level = max(1, 4 - 1) = 3)
+  const lv9 = applyLevelChangeToSheet(mockSheet, 9);
+  assert.equal(lv9.nivel, 9);
+  assert.equal(lv9.bonusProficiencia, 4);
+  assert.equal(lv9.dadosVidaTotal, '9d6');
+  assert.equal(lv9.dadosVidaRestantes, 9);
+  assert.equal(lv9.pvMaximo, mockSheet.pvMaximo + 3);
+  assert.equal(lv9.pvAtual, mockSheet.pvAtual + 3);
+  assert.equal(lv9.espacosMagia[4].total, 3);
+  assert.equal(lv9.espacosMagia[5].total, 1);
+
+  // Level down clamps current HP and used spell slots safely
+  const withSpentSlot = {
+    ...lv9,
+    espacosMagia: {
+      ...lv9.espacosMagia,
+      5: { total: 1, usados: 1 },
+    },
+  };
+  const backTo8 = applyLevelChangeToSheet(withSpentSlot, 8);
+  assert.equal(backTo8.nivel, 8);
+  assert.equal(backTo8.bonusProficiencia, 3);
+  assert.equal(backTo8.dadosVidaTotal, '8d6');
+  assert.equal(backTo8.pvMaximo, mockSheet.pvMaximo);
+  assert.ok(backTo8.pvAtual <= backTo8.pvMaximo);
+  assert.equal(backTo8.espacosMagia[5].total, 0);
+  assert.equal(backTo8.espacosMagia[5].usados, 0);
+
+  // Clamps to 1..20 and unlocks 9th-level slot at 17+
+  const lv25 = applyLevelChangeToSheet(mockSheet, 25);
+  assert.equal(lv25.nivel, 20);
+  assert.equal(lv25.bonusProficiencia, 6);
+  assert.equal(lv25.espacosMagia[9].total, 1);
+  assert.deepEqual(getFullCasterSpellSlots(20)[7], 2);
+
+  const lv0 = applyLevelChangeToSheet(mockSheet, 0);
+  assert.equal(lv0.nivel, 1);
+  assert.equal(lv0.bonusProficiencia, 2);
+  assert.equal(lv0.dadosVidaTotal, '1d6');
+
+  // Half-caster (Paladino) scales on half-caster table
+  const paladin = {
+    ...mockSheet,
+    classeConjurador: 'Paladino',
+    nivel: 4,
+    dadosVidaTotal: '4d10',
+    dadosVidaRestantes: 4,
+    atributos: { ...mockSheet.atributos, constituicao: 16 }, // +3 -> 6+3=9 HP/lvl
+    espacosMagia: { 1: { total: 3, usados: 0 } },
+  };
+  const paladin5 = applyLevelChangeToSheet(paladin, 5);
+  assert.equal(paladin5.bonusProficiencia, 3);
+  assert.equal(paladin5.dadosVidaTotal, '5d10');
+  assert.equal(paladin5.pvMaximo, paladin.pvMaximo + 9);
+  assert.equal(paladin5.espacosMagia[1].total, 4);
+  assert.equal(paladin5.espacosMagia[2].total, 2);
+  assert.equal(paladin5.espacosMagia[3].total, 0);
+});

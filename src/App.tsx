@@ -65,7 +65,9 @@ import {
   sanitizeLegacyCampaignState,
 } from './data/initialCampaign.ts';
 import type {
+  ActiveDamageTargetLine,
   AssetFolder,
+  BloodDamageAlertEvent,
   CampaignState,
   CharacterSheet,
   CombatLogEntry,
@@ -91,10 +93,21 @@ import {
 } from './utils/dndRules.ts';
 import { rollInput, type ParsedRollGroup } from './utils/engine.ts';
 import {
+  applyEffect,
   runLine,
   type DamageHistoryEntry,
   type SheetHpAdapter,
 } from './utils/dano.ts';
+import {
+  computeMultiDamageBreakdown,
+  formatDamageMultiplierTag,
+  pruneStaleTargetLines,
+  removeActiveTargetLines,
+  resolveInitialAttackerAndTarget,
+  shouldShowBloodOverlayForViewer,
+  upsertActiveTargetLine,
+  type DamageTypeInputEntry,
+} from './utils/damageTargeting.ts';
 import {
   canUserOpenCharacterSheet,
   claimCharacterSheetForPlayer,
@@ -111,6 +124,8 @@ import { BottomOwlbearDock } from './components/BottomOwlbearDock.tsx';
 import { RightQuestPortalSidebar } from './components/RightQuestPortalSidebar.tsx';
 import { CharacterSheetDrawer } from './components/CharacterSheetDrawer.tsx';
 import { CampaignHubModal } from './components/CampaignHubModal.tsx';
+import { DamageTargetPanel } from './components/DamageTargetPanel.tsx';
+import { BloodDamageOverlay } from './components/BloodDamageOverlay.tsx';
 import {
   loadSavedOwlbearRooms,
   sanitizeSavedRoomsList,
@@ -319,6 +334,13 @@ export default function App() {
   const [zoom, setZoom] = useState<number>(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 60, y: 40 });
   const [selectedTokenId, setSelectedTokenId] = useState<string | null>('tok-elara');
+  const hoveredTokenIdRef = useRef<string | null>(null);
+  const [damagePanelState, setDamagePanelState] = useState<{
+    attackerTokenId: string | null;
+    targetTokenId: string | null;
+    lineId: string;
+  } | null>(null);
+  const [activeBloodAlert, setActiveBloodAlert] = useState<BloodDamageAlertEvent | null>(null);
 
   // Bottom Owlbear Dock States
   const [activeDockCategory, setActiveDockCategory] = useState<DockCategory | null>(null);
@@ -623,6 +645,9 @@ export default function App() {
   const userRoleRef = useRef<'mestre' | 'jogador'>(userRole);
   const userNameRef = useRef<string>(userName);
   const latestCampaignRef = useRef<CampaignState>(campaign);
+  const campaignRef = latestCampaignRef;
+  const activePlayingSheetIdRef = useRef<string | null>(activePlayingSheetId);
+  const onlinePlayerCountRef = useRef<number>(onlinePlayersInRoom.length);
 
   activeRoomCodeRef.current = campaign.codigoSala;
   activeSceneIdRef.current = activeScene.id;
@@ -630,6 +655,8 @@ export default function App() {
   userRoleRef.current = userRole;
   userNameRef.current = userName;
   latestCampaignRef.current = campaign;
+  activePlayingSheetIdRef.current = activePlayingSheetId;
+  onlinePlayerCountRef.current = onlinePlayersInRoom.length;
 
   const localTokenCommitsRef = useRef<
     Record<
@@ -993,8 +1020,119 @@ export default function App() {
     });
   }, [userRole]);
 
+  const broadcastDamageTargetLine = useCallback((line: ActiveDamageTargetLine) => {
+    const roomCode = activeRoomCodeRef.current;
+    if (bcRef.current) {
+      bcRef.current.postMessage({ type: 'damage:target_line', roomCode, payload: line });
+    }
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(
+        JSON.stringify({ type: 'damage:target_line', roomCode, payload: line })
+      );
+    }
+  }, []);
+
+  const broadcastDamageTargetClear = useCallback(
+    (filter: { lineId?: string; ownerSessionId?: string; tokenId?: string }) => {
+      const roomCode = activeRoomCodeRef.current;
+      if (bcRef.current) {
+        bcRef.current.postMessage({ type: 'damage:target_clear', roomCode, payload: filter });
+      }
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(
+          JSON.stringify({ type: 'damage:target_clear', roomCode, payload: filter })
+        );
+      }
+    },
+    []
+  );
+
+  const maybeTriggerLocalBloodOverlay = useCallback((alert: BloodDamageAlertEvent) => {
+    const snap = campaignRef.current;
+    const scene = snap.cenas.find((c) => c.id === alert.sceneId) || snap.cenas[0];
+    const targetToken = scene?.tokens.find((t) => t.id === alert.targetTokenId) || null;
+    const fichaId = alert.targetFichaId || targetToken?.fichaId;
+    const targetSheet = fichaId ? snap.fichas.find((f) => f.id === fichaId) || null : null;
+
+    if (
+      shouldShowBloodOverlayForViewer({
+        alert,
+        targetToken,
+        targetSheet,
+        viewerSessionId: sessionIdRef.current,
+        viewerRole: userRoleRef.current,
+        activePlayingSheetId: activePlayingSheetIdRef.current,
+        onlinePlayerCount: onlinePlayerCountRef.current,
+      })
+    ) {
+      setActiveBloodAlert(alert);
+    }
+  }, []);
+
+  const handleCloseDamagePanel = useCallback(() => {
+    setDamagePanelState((prev) => {
+      if (prev?.lineId) {
+        const filter = { lineId: prev.lineId, ownerSessionId: sessionIdRef.current };
+        setCampaign((curr) => ({
+          ...curr,
+          linhasAlvoAtivas: removeActiveTargetLines(curr.linhasAlvoAtivas, filter),
+        }));
+        broadcastDamageTargetClear(filter);
+      }
+      return null;
+    });
+  }, [broadcastDamageTargetClear]);
+
+  const publishActiveDamagePair = useCallback(
+    (lineId: string, attackerTokenId: string | null, targetTokenId: string | null) => {
+      const snap = campaignRef.current;
+      const activeSc =
+        snap.cenas.find((c) => c.id === snap.cenaAtivaId) || snap.cenas[0];
+      if (!activeSc) return;
+      if (!attackerTokenId || !targetTokenId || attackerTokenId === targetTokenId) {
+        const filter = { lineId, ownerSessionId: sessionIdRef.current };
+        setCampaign((curr) => ({
+          ...curr,
+          linhasAlvoAtivas: removeActiveTargetLines(curr.linhasAlvoAtivas, filter),
+        }));
+        broadcastDamageTargetClear(filter);
+        return;
+      }
+      const line: ActiveDamageTargetLine = {
+        id: lineId,
+        sceneId: activeSc.id,
+        attackerTokenId,
+        targetTokenId,
+        ownerSessionId: sessionIdRef.current,
+        ownerName: userNameRef.current,
+        color: '#C43E37',
+        createdAt: Date.now(),
+      };
+      setCampaign((curr) => ({
+        ...curr,
+        linhasAlvoAtivas: upsertActiveTargetLine(curr.linhasAlvoAtivas, line),
+      }));
+      broadcastDamageTargetLine(line);
+    },
+    [broadcastDamageTargetClear, broadcastDamageTargetLine]
+  );
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      const isTyping =
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        Boolean(target?.isContentEditable);
+
+      if (e.key === 'Escape' && damagePanelState) {
+        e.preventDefault();
+        handleCloseDamagePanel();
+        return;
+      }
+
       if (
         (e.ctrlKey || e.metaKey) &&
         e.key.toLowerCase() === 'z' &&
@@ -1002,15 +1140,54 @@ export default function App() {
         userRole === 'mestre' &&
         wallUndoStack.length > 0
       ) {
-        const tag = (e.target as HTMLElement)?.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        if (isTyping) return;
         e.preventDefault();
         handleUndoWalls();
+        return;
+      }
+
+      if (
+        !isTyping &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !showRoomsScreen &&
+        !showCampaignHub &&
+        !roomEntryLoading &&
+        e.key.toLowerCase() === 't'
+      ) {
+        const snap = campaignRef.current;
+        const activeSc =
+          snap.cenas.find((c) => c.id === snap.cenaAtivaId) || snap.cenas[0];
+        if (!activeSc) return;
+        const { attackerTokenId, targetTokenId } = resolveInitialAttackerAndTarget(
+          activeSc.tokens.filter((t) => !t.ehFonteDeLuz),
+          selectedTokenId,
+          hoveredTokenIdRef.current,
+          activePlayingSheetIdRef.current
+        );
+        if (!targetTokenId && !attackerTokenId) return;
+        e.preventDefault();
+        const lineId =
+          damagePanelState?.lineId || `tgt-${sessionIdRef.current}-${Date.now()}`;
+        setDamagePanelState({ attackerTokenId, targetTokenId, lineId });
+        publishActiveDamagePair(lineId, attackerTokenId, targetTokenId);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [userRole, wallUndoStack.length, handleUndoWalls]);
+  }, [
+    userRole,
+    wallUndoStack.length,
+    handleUndoWalls,
+    damagePanelState,
+    handleCloseDamagePanel,
+    publishActiveDamagePair,
+    selectedTokenId,
+    showRoomsScreen,
+    showCampaignHub,
+    roomEntryLoading,
+  ]);
 
   /**
    * Section 7: Isolated pushRoll(entry) function.
@@ -1320,6 +1497,24 @@ export default function App() {
               logsCombate: [incoming, ...prev.logsCombate].slice(0, 40),
             };
           });
+        } else if (ev.data?.type === 'damage:target_line' && ev.data.payload) {
+          const incoming = ev.data.payload as ActiveDamageTargetLine;
+          setCampaign((prev) => ({
+            ...prev,
+            linhasAlvoAtivas: upsertActiveTargetLine(prev.linhasAlvoAtivas, incoming),
+          }));
+        } else if (ev.data?.type === 'damage:target_clear' && ev.data.payload) {
+          const filter = ev.data.payload as {
+            lineId?: string;
+            ownerSessionId?: string;
+            tokenId?: string;
+          };
+          setCampaign((prev) => ({
+            ...prev,
+            linhasAlvoAtivas: removeActiveTargetLines(prev.linhasAlvoAtivas, filter),
+          }));
+        } else if (ev.data?.type === 'damage:blood_alert' && ev.data.payload) {
+          maybeTriggerLocalBloodOverlay(ev.data.payload as BloodDamageAlertEvent);
         }
       };
       bcRef.current = bc;
@@ -1443,6 +1638,24 @@ export default function App() {
                 };
               });
               isRemoteUpdateRef.current = false;
+            } else if (msg.type === 'damage:target_line' && msg.payload) {
+              const incoming = msg.payload as ActiveDamageTargetLine;
+              setCampaign((prev) => ({
+                ...prev,
+                linhasAlvoAtivas: upsertActiveTargetLine(prev.linhasAlvoAtivas, incoming),
+              }));
+            } else if (msg.type === 'damage:target_clear' && msg.payload) {
+              const filter = msg.payload as {
+                lineId?: string;
+                ownerSessionId?: string;
+                tokenId?: string;
+              };
+              setCampaign((prev) => ({
+                ...prev,
+                linhasAlvoAtivas: removeActiveTargetLines(prev.linhasAlvoAtivas, filter),
+              }));
+            } else if (msg.type === 'damage:blood_alert' && msg.payload) {
+              maybeTriggerLocalBloodOverlay(msg.payload as BloodDamageAlertEvent);
             }
           } catch {
             // ignore malformed messages
@@ -1457,7 +1670,12 @@ export default function App() {
       ws?.close();
       bcRef.current?.close();
     };
-  }, [handleIncomingLivePacket, handleRemoteTokenDragCleared, preserveRecentLocalTokens]);
+  }, [
+    handleIncomingLivePacket,
+    handleRemoteTokenDragCleared,
+    preserveRecentLocalTokens,
+    maybeTriggerLocalBloodOverlay,
+  ]);
 
   // Cancel / cleanup live token drag on pointercancel or mid-drag abort
   const handleCancelLiveTokenDrag = useCallback(
@@ -1690,7 +1908,15 @@ export default function App() {
         ...prev.iniciativa,
         participantes: prev.iniciativa.participantes.filter((p) => p.tokenId !== tokenId),
       },
+      linhasAlvoAtivas: removeActiveTargetLines(prev.linhasAlvoAtivas, { tokenId }),
     }));
+    broadcastDamageTargetClear({ tokenId });
+    if (
+      damagePanelState &&
+      (damagePanelState.attackerTokenId === tokenId || damagePanelState.targetTokenId === tokenId)
+    ) {
+      setDamagePanelState(null);
+    }
     if (selectedTokenId === tokenId) setSelectedTokenId(null);
   };
 
@@ -2030,6 +2256,224 @@ export default function App() {
     pushRoll(logEntry);
   };
 
+  /**
+   * Aplica dano multi-tipo selecionado no painel da tecla "T":
+   * - Rola/avalia cada caixa de dano atomicamente
+   * - Reduz PV usando a mesma regra de applyEffect (PV Temporário absorve primeiro)
+   * - Registra histórico & breakdown por tipo no log de dados
+   * - Limpa a linha pontilhada para todos
+   * - Dispara o alerta de sangue pingando somente na tela do jogador dono do token
+   */
+  const handleApplyTargetedDamage = (
+    entries: DamageTypeInputEntry[]
+  ): { ok: boolean; error?: string } => {
+    if (!damagePanelState?.targetTokenId) {
+      return { ok: false, error: 'Selecione um token alvo.' };
+    }
+    const targetToken = activeScene.tokens.find((t) => t.id === damagePanelState.targetTokenId);
+    if (!targetToken) {
+      return { ok: false, error: 'Token alvo não encontrado nesta cena.' };
+    }
+
+    const breakdown = computeMultiDamageBreakdown(entries);
+    if (breakdown.error) {
+      return { ok: false, error: breakdown.error };
+    }
+
+    const targetSheet = targetToken.fichaId
+      ? campaign.fichas.find((f) => f.id === targetToken.fichaId) || null
+      : null;
+
+    const adapter: SheetHpAdapter = {
+      id: targetSheet?.id,
+      name: targetSheet?.nomePersonagem || targetToken.nome,
+      pv: targetSheet?.pvAtual ?? targetToken.pvAtual ?? 0,
+      pvMax: targetSheet?.pvMaximo ?? targetToken.pvMaximo ?? 0,
+      pvTemp: targetSheet?.pvTemporario ?? 0,
+    };
+
+    const summaryParts = breakdown.items.map((it) => {
+      const multTag = formatDamageMultiplierTag(it.multiplier);
+      return `${it.label}${multTag ? ` (${multTag})` : ''}: ${it.finalTotal}`;
+    });
+    const breakdownSummary = summaryParts.join(' · ');
+
+    const report = applyEffect(adapter, {
+      kind: 'dano',
+      nome: adapter.name.toLowerCase(),
+      alvo: adapter.name,
+      formula: breakdown.items.map((i) => i.formula).join(' + '),
+      terms: breakdown.items.map((i) => ({
+        sign: '+',
+        body: i.formula,
+        v: i.rawTotal,
+        d: `${i.label}: ${i.detail}${i.multiplier !== 'normal' ? ` (${formatDamageMultiplierTag(i.multiplier)})` : ''}`,
+        res: i.multiplier === 'resist',
+      })),
+      hasR: breakdown.items.some((i) => i.multiplier === 'resist'),
+      bruto: breakdown.totalRaw,
+      final: breakdown.totalFinal,
+    });
+
+    const lineFilter = { lineId: damagePanelState.lineId, ownerSessionId: sessionIdRef.current };
+
+    commitCampaignState((prev) => {
+      const nextFichas = targetSheet
+        ? prev.fichas.map((f) =>
+            f.id === targetSheet.id
+              ? {
+                  ...f,
+                  pvAtual: adapter.pv,
+                  pvTemporario: adapter.pvTemp,
+                  atualizadoEm: Date.now(),
+                }
+              : f
+          )
+        : prev.fichas;
+
+      const nextCenas = prev.cenas.map((scene) => ({
+        ...scene,
+        tokens: scene.tokens.map((tok) => {
+          const matchesSheet = Boolean(targetSheet && tok.fichaId === targetSheet.id);
+          const matchesTok = tok.id === targetToken.id;
+          if (!matchesSheet && !matchesTok) return tok;
+          return { ...tok, pvAtual: adapter.pv };
+        }),
+      }));
+
+      const nextParticipantes = prev.iniciativa.participantes.map((p) => {
+        const matchesSheet = Boolean(targetSheet && p.fichaId === targetSheet.id);
+        const matchesTok = p.tokenId === targetToken.id;
+        if (!matchesSheet && !matchesTok) return p;
+        return { ...p, pvAtual: adapter.pv };
+      });
+
+      return {
+        ...prev,
+        fichas: nextFichas,
+        cenas: nextCenas,
+        iniciativa: { ...prev.iniciativa, participantes: nextParticipantes },
+        linhasAlvoAtivas: removeActiveTargetLines(prev.linhasAlvoAtivas, lineFilter),
+      };
+    });
+
+    broadcastDamageTargetClear(lineFilter);
+
+    const now = Date.now();
+    const attackerTok = damagePanelState.attackerTokenId
+      ? activeScene.tokens.find((t) => t.id === damagePanelState.attackerTokenId) || null
+      : null;
+
+    if (targetSheet) {
+      const historyEntry: DamageHistoryEntry = {
+        id: `dmg-${now}-${Math.random().toString(36).slice(2, 6)}`,
+        ts: now,
+        items: [
+          {
+            effect: {
+              kind: 'dano',
+              nome: adapter.name.toLowerCase(),
+              alvo: adapter.name,
+              formula: breakdown.items.map((i) => i.formula).join(' + '),
+              terms: [],
+              hasR: breakdown.items.some((i) => i.multiplier === 'resist'),
+              bruto: breakdown.totalRaw,
+              final: breakdown.totalFinal,
+            },
+            report,
+            targetDisplayName: targetSheet.nomePersonagem,
+          },
+        ],
+      };
+      setDamageHistory((prev) => [historyEntry, ...prev].slice(0, 30));
+    }
+
+    const activeSheet = campaign.fichas.find((f) => f.id === activePlayingSheetId);
+    const displayName = attackerTok?.nome || activeSheet?.nomePersonagem || userName;
+    const displayColor = activeSheet?.corToken || '#843F3A';
+    const absInfo = report.absorvido > 0 ? ` · Temp absorveu ${report.absorvido}` : '';
+
+    const rollsForLog: ParsedRollGroup[] = [
+      ...breakdown.items.map((it) => {
+        const multTag = formatDamageMultiplierTag(it.multiplier);
+        return {
+          label: `${it.label}${multTag ? ` [${multTag}]` : ''}`,
+          formula: it.formula,
+          results: [
+            {
+              t: it.finalTotal,
+              d:
+                it.detail !== String(it.finalTotal)
+                  ? `${it.detail}${multTag ? ` → ${it.finalTotal}` : ''}`
+                  : String(it.finalTotal),
+            },
+          ],
+        };
+      }),
+      {
+        label: `Total em ${adapter.name}`,
+        formula: breakdown.items.map((i) => i.formula).join(' + '),
+        results: [
+          {
+            t: breakdown.totalFinal,
+            d: `PV ${report.antes.pv}→${report.depois.pv} (Temp ${report.antes.temp}→${report.depois.temp})${absInfo}`,
+          },
+        ],
+      },
+    ];
+
+    const logEntry: CombatLogEntry = {
+      id: `log-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: now,
+      ts: now,
+      autorNome: userName,
+      name: displayName,
+      autorCor: displayColor,
+      color: displayColor,
+      personagemId: activeSheet?.id,
+      personagemNome: displayName,
+      tipoAcao: 'dano',
+      titulo: `Dano em ${adapter.name}`,
+      formulaOriginal: breakdownSummary,
+      formulaResolvida: breakdown.items.map((i) => i.formula).join(' + '),
+      dadosIndividuais: [],
+      modificadorTotal: 0,
+      resultadoFinal: breakdown.totalFinal,
+      criticoSucesso: false,
+      criticoFalha: false,
+      rolls: rollsForLog,
+      privadoMestre: false,
+    };
+    pushRoll(logEntry);
+
+    if (breakdown.totalFinal > 0) {
+      const bloodAlert: BloodDamageAlertEvent = {
+        id: `blood-${now}-${Math.random().toString(36).slice(2, 6)}`,
+        roomCode: activeRoomCodeRef.current,
+        sceneId: activeScene.id,
+        targetTokenId: targetToken.id,
+        targetFichaId: targetSheet?.id,
+        targetName: adapter.name,
+        totalDamage: breakdown.totalFinal,
+        breakdownSummary,
+        ts: now,
+      };
+      maybeTriggerLocalBloodOverlay(bloodAlert);
+      const roomCode = activeRoomCodeRef.current;
+      if (bcRef.current) {
+        bcRef.current.postMessage({ type: 'damage:blood_alert', roomCode, payload: bloodAlert });
+      }
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(
+          JSON.stringify({ type: 'damage:blood_alert', roomCode, payload: bloodAlert })
+        );
+      }
+    }
+
+    setDamagePanelState(null);
+    return { ok: true };
+  };
+
   // Handler for Rollem rolls from RightQuestPortalSidebar -> calls isolated pushRoll(entry)
   const handlePushRollemRoll = (
     rolls: ParsedRollGroup[],
@@ -2271,6 +2715,10 @@ export default function App() {
         selectedTokenId={selectedTokenId}
         activeTurnTokenId={activeTurnToken?.id || null}
         activeTurnFichaId={activeTurnParticipant?.fichaId || null}
+        activeTargetLines={pruneStaleTargetLines(campaign.linhasAlvoAtivas, Date.now())}
+        onHoverToken={(tokId) => {
+          hoveredTokenIdRef.current = tokId;
+        }}
         remoteLiveDrags={remoteLiveDrags}
         onSelectToken={setSelectedTokenId}
         onMoveToken={handleMoveToken}
@@ -2403,6 +2851,20 @@ export default function App() {
                 : c
             ),
           }));
+        }}
+        onClearNonTextDrawings={() => {
+          commitCampaignState((prev) => ({
+            ...prev,
+            cenas: prev.cenas.map((c) =>
+              c.id === activeScene.id
+                ? {
+                    ...c,
+                    desenhos: c.desenhos.filter((d) => d.tipo === 'text'),
+                  }
+                : c
+            ),
+          }));
+          setRedoDrawings([]);
         }}
         onChangeActiveTool={setActiveMapTool}
         onToggleSceneFog={() => {
@@ -2883,6 +3345,7 @@ export default function App() {
 
           <button
             type="button"
+            data-testid="tool-draw-pencil-btn"
             onClick={() => setActiveMapTool('draw')}
             aria-label="Ferramenta Pincel Tático"
             title="Desenhar no Mapa"
@@ -3617,6 +4080,38 @@ export default function App() {
           }}
         />
       )}
+
+      {/* T-Key Floating Targeted Damage Panel */}
+      {damagePanelState && !showRoomsScreen && !showCampaignHub && !roomEntryLoading && (
+        <DamageTargetPanel
+          tokens={activeScene.tokens}
+          attackerTokenId={damagePanelState.attackerTokenId}
+          targetTokenId={damagePanelState.targetTokenId}
+          sidebarOpen={sidebarOpen}
+          onChangeAttacker={(tokId) => {
+            setDamagePanelState((prev) => {
+              if (!prev) return prev;
+              publishActiveDamagePair(prev.lineId, tokId, prev.targetTokenId);
+              return { ...prev, attackerTokenId: tokId };
+            });
+          }}
+          onChangeTarget={(tokId) => {
+            setDamagePanelState((prev) => {
+              if (!prev) return prev;
+              publishActiveDamagePair(prev.lineId, prev.attackerTokenId, tokId);
+              return { ...prev, targetTokenId: tokId };
+            });
+          }}
+          onApply={handleApplyTargetedDamage}
+          onClose={handleCloseDamagePanel}
+        />
+      )}
+
+      {/* Dripping Blood Overlay — rendered strictly only on the damaged token owner's screen */}
+      <BloodDamageOverlay
+        alert={activeBloodAlert}
+        onDone={() => setActiveBloodAlert(null)}
+      />
     </div>
   );
 }

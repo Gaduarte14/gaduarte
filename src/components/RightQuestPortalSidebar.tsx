@@ -64,7 +64,7 @@ interface RightQuestPortalSidebarProps {
     privadoMestre: boolean,
     rawInput: string
   ) => void;
-  onExecuteDamageLine: (rawLine: string, privadoMestre: boolean) => void;
+  onExecuteDamageLine?: (rawLine: string, privadoMestre: boolean) => void;
   iniciativa: InitiativeState;
   tokensOnMap: MapToken[];
   onRollTableInitiativeAllTokens: () => void;
@@ -119,7 +119,6 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
   onDeleteSheet,
   userRole,
   onPushRoll,
-  onExecuteDamageLine,
   iniciativa,
   tokensOnMap,
   onRollTableInitiativeAllTokens,
@@ -143,10 +142,6 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
   const [rollError, setRollError] = useState<string>('');
   const [rollPrivateGM, setRollPrivateGM] = useState(false);
   const [filterLogType, setFilterLogType] = useState<'todos' | 'combate' | 'privado'>('todos');
-
-  // Damage / Healing / VDT Bar States (dano.ts)
-  const [damageInput, setDamageInput] = useState('');
-  const [damageError, setDamageError] = useState('');
 
   // Inline sheet rename state in Fichas tab
   const [renamingSheetId, setRenamingSheetId] = useState<string | null>(null);
@@ -201,19 +196,6 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
     const ok = executeRollText(diceInput);
     if (ok) {
       setDiceInput('');
-    }
-  };
-
-  // Execute Damage / Heal (`cu`) / Temporary HP (`vdt`) / Resistance (`R`) line via dano.ts
-  const handleDamageSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      onExecuteDamageLine(damageInput, rollPrivateGM);
-      setDamageError('');
-      setDamageInput('');
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'erro ao aplicar efeito';
-      setDamageError(msg);
     }
   };
 
@@ -444,7 +426,7 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                 </button>
               )}
             </div>
-            <span className="text-[#989080] font-mono text-[10px]">Rollem + Dano</span>
+            <span className="text-[#989080] font-mono text-[10px]">Rollem</span>
           </div>
 
           {/* Scrollable Rollem Log List (Last 40 Rolls) */}
@@ -680,46 +662,19 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
               </div>
             )}
 
-            {/* Row 4: Sistema de Dano, Cura (cu), Vida Temporária (vdt) e Resistência (R) direto nas Fichas */}
-            <form
-              onSubmit={handleDamageSubmit}
-              className="pt-1.5 border-t border-[#373126] space-y-1"
+            <p
+              data-testid="sidebar-damage-t-hint"
+              className="pt-1.5 border-t border-[#373126] text-[10px] text-[#989080] flex items-center gap-1.5 px-0.5"
             >
-              <div className="flex items-center justify-between text-[10px] text-[#989080] px-0.5">
-                <span className="font-semibold text-[#E8E1D2] flex items-center gap-1">
-                  <Heart className="w-3 h-3 text-[#843F3A]" /> Dano / Cura (cu) / VDT / R
-                </span>
-                <span className="font-mono text-[#989080]">Ex: 1d10+5 elara R</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="text"
-                  aria-label="Comando de Dano, Cura ou Vida Temporária"
-                  placeholder="Ex: 1d10+5 elara R, 1d8+4 cu thorin, 2d6 vdt elara"
-                  value={damageInput}
-                  onChange={(e) => {
-                    setDamageInput(e.target.value);
-                    if (damageError) setDamageError('');
-                  }}
-                  className="flex-1 bg-[#100F0D] border border-[#373126] focus:border-[#843F3A] rounded-xl px-2.5 py-1.5 text-xs font-mono text-[#E8E1D2] placeholder-[#989080]/70 focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  className="px-2.5 py-1.5 rounded-xl bg-[#843F3A] hover:bg-[#843F3A]/85 text-[#E8E1D2] text-xs font-bold transition-colors cursor-pointer shrink-0"
-                >
-                  Aplicar
-                </button>
-              </div>
-              {damageError && (
-                <div
-                  role="alert"
-                  className="flex items-center gap-1.5 text-xs text-[#E8E1D2] bg-[#843F3A]/30 border border-[#843F3A] rounded-lg px-2 py-1 font-medium"
-                >
-                  <AlertCircle className="w-3.5 h-3.5 text-[#843F3A] shrink-0" />
-                  <span>{damageError}</span>
-                </div>
-              )}
-            </form>
+              <Crosshair className="w-3 h-3 text-[#843F3A] shrink-0" />
+              <span>
+                Selecione um token no mapa e pressione{' '}
+                <kbd className="px-1.5 py-0.5 rounded bg-[#100F0D] border border-[#373126] font-mono font-bold text-[#E3CB80]">
+                  T
+                </kbd>{' '}
+                para aplicar dano.
+              </span>
+            </p>
           </div>
         </div>
       )}

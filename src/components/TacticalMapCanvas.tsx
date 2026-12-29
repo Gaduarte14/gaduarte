@@ -10,6 +10,7 @@ import {
   Move,
 } from 'lucide-react';
 import type {
+  ActiveDamageTargetLine,
   CharacterSheet,
   ExploredFogCircle,
   FogPolygon,
@@ -18,6 +19,7 @@ import type {
   MapToken,
   MapWallSegment,
 } from '../types/vtt.ts';
+import { resolveTargetLineEndpoints } from '../utils/damageTargeting.ts';
 import {
   buildSmoothFalloffGradientStops,
   computeDynamicTokenVisionCircles,
@@ -58,6 +60,23 @@ import { MapTextStyleToolbar } from './MapTextStyleToolbar.tsx';
 import { TokenContextMenu } from './TokenContextMenu.tsx';
 import { TokenInfoPopover } from './TokenInfoPopover.tsx';
 import { FogToolOverlay, type FogBrushMode } from './FogToolOverlay.tsx';
+import { DrawToolOverlay } from './DrawToolOverlay.tsx';
+import {
+  DEFAULT_DRAW_STYLE,
+  computeDrawingDimensionBadge,
+  constrainShapeEndPoint,
+  createDrawingFromTool,
+  findDrawingAtPoint,
+  getArrowHeadPoints,
+  getConeVertices,
+  getDrawingBoundingBox,
+  getEffectiveStrokeOpacity,
+  getStrokeDashArray,
+  getTriangleVertices,
+  magneticSnapPoint,
+  translateDrawingPoints,
+  type DrawStyleConfig,
+} from '../utils/drawingEngine.ts';
 import {
   computePolygonBounds,
   evaluateBaseFogAtPoint,
@@ -101,6 +120,8 @@ interface TacticalMapCanvasProps {
   selectedTokenId: string | null;
   activeTurnTokenId?: string | null;
   activeTurnFichaId?: string | null;
+  activeTargetLines?: ActiveDamageTargetLine[];
+  onHoverToken?: (tokenId: string | null) => void;
   onSelectToken: (tokenId: string | null) => void;
   onMoveToken: (
     tokenId: string,
@@ -125,6 +146,7 @@ interface TacticalMapCanvasProps {
   onAddDrawing: (drawing: MapDrawing) => void;
   onUpdateDrawing?: (drawing: MapDrawing) => void;
   onDeleteDrawing?: (drawingId: string) => void;
+  onClearNonTextDrawings?: () => void;
   onChangeActiveTool?: (tool: ActiveMapTool) => void;
   onToggleSceneFog: () => void;
   onAddFogArea?: (area: FogPolygon) => void;
@@ -162,6 +184,8 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
   selectedTokenId,
   activeTurnTokenId,
   activeTurnFichaId,
+  activeTargetLines = [],
+  onHoverToken,
   onSelectToken,
   onMoveToken,
   onCancelLiveTokenDrag,
@@ -179,6 +203,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
   onAddDrawing,
   onUpdateDrawing,
   onDeleteDrawing,
+  onClearNonTextDrawings,
   onChangeActiveTool,
   onToggleSceneFog,
   onAddFogArea,
@@ -320,8 +345,37 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
     endY: number;
   } | null>(null);
 
-  // Freehand drawing state
+  // Freehand, preset shape & eraser drawing state
+  const [drawStyle, setDrawStyle] = useState<DrawStyleConfig>(DEFAULT_DRAW_STYLE);
   const [currentStroke, setCurrentStroke] = useState<{ x: number; y: number }[]>([]);
+  const currentStrokeRef = useRef<{ x: number; y: number }[]>([]);
+  const [drawShapeDraft, setDrawShapeDraft] = useState<{
+    mode: Exclude<DrawStyleConfig['mode'], 'freehand' | 'eraser' | 'move'>;
+    start: { x: number; y: number };
+    end: { x: number; y: number };
+  } | null>(null);
+  const drawShapeDraftRef = useRef<{
+    mode: Exclude<DrawStyleConfig['mode'], 'freehand' | 'eraser' | 'move'>;
+    start: { x: number; y: number };
+    end: { x: number; y: number };
+  } | null>(null);
+  const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
+  const [hoveredEraseDrawingId, setHoveredEraseDrawingId] = useState<string | null>(null);
+  const [hoveredMoveDrawingId, setHoveredMoveDrawingId] = useState<string | null>(null);
+  const [drawSnapGuides, setDrawSnapGuides] = useState<{ x: number | null; y: number | null } | null>(null);
+  const isErasingDragRef = useRef<boolean>(false);
+  const [draggingDrawing, setDraggingDrawing] = useState<{
+    id: string;
+    original: MapDrawing;
+    startPointer: { x: number; y: number };
+    livePoints: { x: number; y: number }[];
+  } | null>(null);
+  const draggingDrawingRef = useRef<{
+    id: string;
+    original: MapDrawing;
+    startPointer: { x: number; y: number };
+    livePoints: { x: number; y: number }[];
+  } | null>(null);
 
   // Interactive Tactical Map Text Tool state
   const [selectedTextId, setSelectedTextId] = useState<string | null>(null);
@@ -477,12 +531,21 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
         ev.preventDefault();
         onDeleteDrawing?.(selectedTextId);
         setSelectedTextId(null);
+      } else if (
+        (ev.key === 'Delete' || ev.key === 'Backspace') &&
+        selectedDrawingId &&
+        !isEditingInput
+      ) {
+        ev.preventDefault();
+        onDeleteDrawing?.(selectedDrawingId);
+        setSelectedDrawingId(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     selectedTextId,
+    selectedDrawingId,
     activeTool,
     contextMenuTokenId,
     infoPopoverTokenId,
@@ -494,6 +557,22 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
     onDeleteDrawing,
     onChangeActiveTool,
   ]);
+
+  useEffect(() => {
+    if (activeTool !== 'draw') {
+      setDrawShapeDraft(null);
+      drawShapeDraftRef.current = null;
+      setCurrentStroke([]);
+      currentStrokeRef.current = [];
+      setHoveredEraseDrawingId(null);
+      setHoveredMoveDrawingId(null);
+      setDrawSnapGuides(null);
+      setDraggingDrawing(null);
+      draggingDrawingRef.current = null;
+      setSelectedDrawingId(null);
+      isErasingDragRef.current = false;
+    }
+  }, [activeTool]);
 
   const gridSize = scene.tamanhoGradePx || 64;
   const mapWidthPx = scene.larguraQuadrados * gridSize;
@@ -1390,7 +1469,63 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
     }
 
     if (activeTool === 'draw') {
-      setCurrentStroke([{ x: coords.x, y: coords.y }]);
+      if (drawStyle.mode === 'move') {
+        const hit = findDrawingAtPoint(coords.x, coords.y, scene.desenhos, 12 / Math.max(0.5, zoom));
+        if (hit) {
+          setSelectedDrawingId(hit.id);
+          const dragState = {
+            id: hit.id,
+            original: hit,
+            startPointer: { x: coords.x, y: coords.y },
+            livePoints: hit.pontos.map((p) => ({ ...p })),
+          };
+          draggingDrawingRef.current = dragState;
+          setDraggingDrawing(dragState);
+          setDrawSnapGuides(null);
+        } else {
+          setSelectedDrawingId(null);
+        }
+        return;
+      }
+      if (drawStyle.mode === 'eraser') {
+        isErasingDragRef.current = true;
+        const hit = findDrawingAtPoint(coords.x, coords.y, scene.desenhos, 12 / Math.max(0.5, zoom));
+        if (hit) {
+          onDeleteDrawing?.(hit.id);
+          if (selectedDrawingId === hit.id) setSelectedDrawingId(null);
+          setHoveredEraseDrawingId(null);
+        }
+        return;
+      }
+      if (drawStyle.mode === 'freehand') {
+        setSelectedDrawingId(null);
+        const startPt = { x: coords.x, y: coords.y };
+        currentStrokeRef.current = [startPt];
+        setCurrentStroke([startPt]);
+        return;
+      }
+      setSelectedDrawingId(null);
+      const snapStart = magneticSnapPoint(
+        { x: coords.x, y: coords.y },
+        gridSize,
+        drawStyle.snapToGrid && !e.altKey
+      );
+      const startPt = { x: snapStart.x, y: snapStart.y };
+      const draft = {
+        mode: drawStyle.mode,
+        start: startPt,
+        end: startPt,
+      };
+      drawShapeDraftRef.current = draft;
+      setDrawShapeDraft(draft);
+      setDrawSnapGuides(
+        snapStart.snappedX || snapStart.snappedY
+          ? {
+              x: snapStart.snappedX ? snapStart.x : null,
+              y: snapStart.snappedY ? snapStart.y : null,
+            }
+          : null
+      );
       return;
     }
 
@@ -1409,10 +1544,38 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
       return;
     }
 
-    // Default: start panning if clicking background
+    // Default: in Hand mode, clicking directly on a preset shape drags it with magnetic snap;
+    // otherwise pan the map as usual.
     if (e.target === e.currentTarget || (e.target as HTMLElement).dataset.mapSurface === 'true') {
+      if (activeTool === 'hand') {
+        const presetDrawings = scene.desenhos.filter(
+          (d) => d.tipo !== 'text' && d.tipo !== 'freehand'
+        );
+        const hitShape = findDrawingAtPoint(
+          coords.x,
+          coords.y,
+          presetDrawings,
+          10 / Math.max(0.5, zoom)
+        );
+        if (hitShape) {
+          onSelectToken(null);
+          setSelectedTextId(null);
+          setSelectedDrawingId(hitShape.id);
+          const dragState = {
+            id: hitShape.id,
+            original: hitShape,
+            startPointer: { x: coords.x, y: coords.y },
+            livePoints: hitShape.pontos.map((p) => ({ ...p })),
+          };
+          draggingDrawingRef.current = dragState;
+          setDraggingDrawing(dragState);
+          setDrawSnapGuides(null);
+          return;
+        }
+      }
       onSelectToken(null);
       setSelectedTextId(null);
+      setSelectedDrawingId(null);
       setIsPanning(true);
       setPanStart({ x: e.clientX - pan.x, y: e.clientY - pan.y });
     }
@@ -1691,9 +1854,93 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
       return;
     }
 
-    if (currentStroke.length > 0) {
-      setCurrentStroke((prev) => [...prev, { x: coords.x, y: coords.y }]);
+    if (draggingDrawingRef.current) {
+      const drag = draggingDrawingRef.current;
+      const dx = coords.x - drag.startPointer.x;
+      const dy = coords.y - drag.startPointer.y;
+      const snapEnabled = drawStyle.snapToGrid && !e.altKey;
+      const moved = translateDrawingPoints(drag.original, dx, dy, gridSize, snapEnabled);
+      const nextDrag = { ...drag, livePoints: moved.pontos };
+      draggingDrawingRef.current = nextDrag;
+      setDraggingDrawing(nextDrag);
+      setDrawSnapGuides(
+        moved.snappedX || moved.snappedY
+          ? { x: moved.snapGuideX, y: moved.snapGuideY }
+          : null
+      );
       return;
+    }
+
+    if (activeTool === 'draw' && drawStyle.mode === 'move') {
+      const hit = findDrawingAtPoint(coords.x, coords.y, scene.desenhos, 12 / Math.max(0.5, zoom));
+      setHoveredMoveDrawingId(hit ? hit.id : null);
+      return;
+    }
+
+    if (activeTool === 'draw' && drawStyle.mode === 'eraser') {
+      const hit = findDrawingAtPoint(coords.x, coords.y, scene.desenhos, 12 / Math.max(0.5, zoom));
+      setHoveredEraseDrawingId(hit ? hit.id : null);
+      if (isErasingDragRef.current && hit) {
+        onDeleteDrawing?.(hit.id);
+        if (selectedDrawingId === hit.id) setSelectedDrawingId(null);
+        setHoveredEraseDrawingId(null);
+      }
+      return;
+    }
+
+    if (drawShapeDraftRef.current) {
+      const curr = drawShapeDraftRef.current;
+      const snapEnabled = drawStyle.snapToGrid && !e.altKey;
+      const isAngularShift =
+        Boolean(e.shiftKey) &&
+        (curr.mode === 'line' || curr.mode === 'arrow' || curr.mode === 'cone');
+      let targetEnd = { x: coords.x, y: coords.y };
+      let guideX: number | null = null;
+      let guideY: number | null = null;
+
+      if (snapEnabled && !isAngularShift) {
+        const snappedEnd = magneticSnapPoint(targetEnd, gridSize, true);
+        targetEnd = { x: snappedEnd.x, y: snappedEnd.y };
+        guideX = snappedEnd.snappedX ? snappedEnd.x : null;
+        guideY = snappedEnd.snappedY ? snappedEnd.y : null;
+      }
+
+      const constrained = constrainShapeEndPoint(
+        curr.mode,
+        curr.start,
+        targetEnd,
+        Boolean(e.shiftKey)
+      );
+      const next = { ...curr, end: constrained };
+      drawShapeDraftRef.current = next;
+      setDrawShapeDraft(next);
+      setDrawSnapGuides(
+        guideX !== null || guideY !== null ? { x: guideX, y: guideY } : null
+      );
+      return;
+    }
+
+    if (currentStrokeRef.current.length > 0) {
+      const nextStroke = [...currentStrokeRef.current, { x: coords.x, y: coords.y }];
+      currentStrokeRef.current = nextStroke;
+      setCurrentStroke(nextStroke);
+      return;
+    }
+
+    if (activeTool === 'hand' && !isPanning && !draggingTokenIdRef.current) {
+      const presetDrawings = scene.desenhos.filter(
+        (d) => d.tipo !== 'text' && d.tipo !== 'freehand'
+      );
+      const hitShape = findDrawingAtPoint(
+        coords.x,
+        coords.y,
+        presetDrawings,
+        10 / Math.max(0.5, zoom)
+      );
+      const nextHover = hitShape ? hitShape.id : null;
+      if (nextHover !== hoveredMoveDrawingId) {
+        setHoveredMoveDrawingId(nextHover);
+      }
     }
 
     if (isPanning) {
@@ -1981,17 +2228,53 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
     if (measurePoints) {
       setMeasurePoints(null);
     }
-    if (currentStroke.length > 1) {
-      onAddDrawing({
-        id: `draw-${Date.now()}`,
-        tipo: 'freehand',
-        pontos: currentStroke,
-        cor: '#C4A657',
-        espessura: 4,
+    isErasingDragRef.current = false;
+    if (draggingDrawingRef.current) {
+      const finishedDrag = draggingDrawingRef.current;
+      draggingDrawingRef.current = null;
+      setDraggingDrawing(null);
+      setDrawSnapGuides(null);
+      const movedDist = Math.hypot(
+        (finishedDrag.livePoints[0]?.x ?? 0) - (finishedDrag.original.pontos[0]?.x ?? 0),
+        (finishedDrag.livePoints[0]?.y ?? 0) - (finishedDrag.original.pontos[0]?.y ?? 0)
+      );
+      if (movedDist > 0.5 && onUpdateDrawing) {
+        onUpdateDrawing({
+          ...finishedDrag.original,
+          pontos: finishedDrag.livePoints,
+        });
+      }
+    }
+    if (drawShapeDraftRef.current) {
+      const finishedShape = drawShapeDraftRef.current;
+      drawShapeDraftRef.current = null;
+      setDrawShapeDraft(null);
+      setDrawSnapGuides(null);
+      const created = createDrawingFromTool({
+        mode: finishedShape.mode,
+        points: [finishedShape.start, finishedShape.end],
+        style: drawStyle,
         autor: currentUserName,
       });
+      if (created) {
+        onAddDrawing(created);
+        setSelectedDrawingId(created.id);
+      }
+    }
+    if (currentStrokeRef.current.length > 1) {
+      const created = createDrawingFromTool({
+        mode: 'freehand',
+        points: currentStrokeRef.current,
+        style: drawStyle,
+        autor: currentUserName,
+      });
+      if (created) {
+        onAddDrawing(created);
+      }
+      currentStrokeRef.current = [];
       setCurrentStroke([]);
-    } else if (currentStroke.length > 0) {
+    } else if (currentStrokeRef.current.length > 0) {
+      currentStrokeRef.current = [];
       setCurrentStroke([]);
     }
     setIsPanning(false);
@@ -2060,10 +2343,12 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
       !wallDraft &&
       !liveWallEdit &&
       !fogRectDraft &&
+      !drawShapeDraft &&
       activeFogPencilStroke.length === 0 &&
       activeWallPencilStroke.length === 0 &&
       !measurePoints &&
-      currentStroke.length === 0
+      currentStroke.length === 0 &&
+      !isErasingDragRef.current
     ) {
       return;
     }
@@ -2086,6 +2371,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
     wallDraft,
     liveWallEdit,
     fogRectDraft,
+    drawShapeDraft,
     activeFogPencilStroke.length,
     activeWallPencilStroke.length,
     measurePoints,
@@ -2111,20 +2397,22 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
       style={{
         touchAction: 'none',
         cursor:
-          draggingTokenId || draggingText || liveWallEdit
+          draggingTokenId || draggingText || liveWallEdit || draggingDrawing
             ? 'grabbing'
             : activeTool === 'text'
               ? 'text'
-              : activeTool === 'hand' || isPanning
+              : (activeTool === 'draw' && drawStyle.mode === 'move') || hoveredMoveDrawingId
                 ? 'grab'
-                : activeTool === 'measure' ||
-                    activeTool === 'draw' ||
-                    activeTool === 'wall' ||
-                    activeTool === 'door' ||
-                    activeTool === 'fog' ||
-                    activeTool === 'light'
-                  ? 'crosshair'
-                  : 'default',
+                : activeTool === 'hand' || isPanning
+                  ? 'grab'
+                  : activeTool === 'measure' ||
+                      activeTool === 'draw' ||
+                      activeTool === 'wall' ||
+                      activeTool === 'door' ||
+                      activeTool === 'fog' ||
+                      activeTool === 'light'
+                    ? 'crosshair'
+                    : 'default',
       }}
     >
       {/* Transformed Map Plane (60 FPS GPU-Composited) */}
@@ -2363,39 +2651,408 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
           </svg>
         )}
 
-        {/* Freehand & Tactical Drawings SVG Layer */}
+        {/* Freehand & Tactical Preset Shapes SVG Layer */}
         <svg
+          data-testid="tactical-drawings-svg"
           viewBox={`0 0 ${mapWidthPx} ${mapHeightPx}`}
           className="absolute inset-0 w-full h-full pointer-events-none z-10"
         >
-          {scene.desenhos.map((d) => {
-            if (d.tipo === 'text') {
+          {scene.desenhos.map((rawDrawing) => {
+            if (rawDrawing.tipo === 'text' || rawDrawing.pontos.length === 0) {
               return null;
             }
-            const pathData = d.pontos
-              .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`)
-              .join(' ');
+            const d =
+              draggingDrawing && draggingDrawing.id === rawDrawing.id
+                ? { ...rawDrawing, pontos: draggingDrawing.livePoints }
+                : rawDrawing;
+            const isHoveredErase = hoveredEraseDrawingId === d.id;
+            const isHoveredMove = hoveredMoveDrawingId === d.id && !isHoveredErase;
+            const isSelectedDraw =
+              (activeTool === 'draw' || activeTool === 'hand') && selectedDrawingId === d.id;
+            const strokeColor = isHoveredErase ? '#843F3A' : d.cor;
+            const strokeW = isHoveredErase ? d.espessura + 3 : d.espessura;
+            const strokeOpacity = isHoveredErase
+              ? 0.95
+              : getEffectiveStrokeOpacity(d.estiloTraco, d.opacidade);
+            const dash = getStrokeDashArray(d.estiloTraco, d.espessura);
+            const fillColor = d.preenchido ? d.corPreenchimento || d.cor : 'none';
+            const fillOpacity = d.preenchido ? d.opacidadePreenchimento ?? 0.22 : 0;
+
+            const badge =
+              d.mostrarMedida && d.tipo !== 'freehand'
+                ? computeDrawingDimensionBadge(
+                    d.tipo,
+                    d.pontos,
+                    gridSize,
+                    scene.escalaUnidade
+                  )
+                : null;
+            const bbox =
+              isSelectedDraw || isHoveredErase || isHoveredMove
+                ? getDrawingBoundingBox(d)
+                : null;
+
+            const renderShapeNode = () => {
+              if (d.tipo === 'freehand') {
+                const pathData = d.pontos
+                  .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`)
+                  .join(' ');
+                return (
+                  <path
+                    data-testid={`map-drawing-${d.id}`}
+                    d={pathData}
+                    fill="none"
+                    stroke={strokeColor}
+                    strokeWidth={strokeW}
+                    strokeOpacity={strokeOpacity}
+                    strokeDasharray={dash}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                );
+              }
+              if (d.pontos.length < 2) return null;
+              const p1 = d.pontos[0];
+              const p2 = d.pontos[d.pontos.length - 1];
+
+              if (d.tipo === 'line') {
+                return (
+                  <line
+                    data-testid={`map-drawing-${d.id}`}
+                    x1={p1.x}
+                    y1={p1.y}
+                    x2={p2.x}
+                    y2={p2.y}
+                    stroke={strokeColor}
+                    strokeWidth={strokeW}
+                    strokeOpacity={strokeOpacity}
+                    strokeDasharray={dash}
+                    strokeLinecap="round"
+                  />
+                );
+              }
+              if (d.tipo === 'arrow') {
+                const head = getArrowHeadPoints(p1, p2, d.espessura);
+                return (
+                  <g data-testid={`map-drawing-${d.id}`} opacity={strokeOpacity}>
+                    <line
+                      x1={p1.x}
+                      y1={p1.y}
+                      x2={p2.x}
+                      y2={p2.y}
+                      stroke={strokeColor}
+                      strokeWidth={strokeW}
+                      strokeDasharray={dash}
+                      strokeLinecap="round"
+                    />
+                    <polygon
+                      points={head.map((pt) => `${pt.x},${pt.y}`).join(' ')}
+                      fill={strokeColor}
+                    />
+                  </g>
+                );
+              }
+              if (d.tipo === 'rect') {
+                return (
+                  <rect
+                    data-testid={`map-drawing-${d.id}`}
+                    x={Math.min(p1.x, p2.x)}
+                    y={Math.min(p1.y, p2.y)}
+                    width={Math.abs(p2.x - p1.x)}
+                    height={Math.abs(p2.y - p1.y)}
+                    rx={2}
+                    fill={fillColor}
+                    fillOpacity={fillOpacity}
+                    stroke={strokeColor}
+                    strokeWidth={strokeW}
+                    strokeOpacity={strokeOpacity}
+                    strokeDasharray={dash}
+                  />
+                );
+              }
+              if (d.tipo === 'circle') {
+                return (
+                  <ellipse
+                    data-testid={`map-drawing-${d.id}`}
+                    cx={(p1.x + p2.x) / 2}
+                    cy={(p1.y + p2.y) / 2}
+                    rx={Math.abs(p2.x - p1.x) / 2}
+                    ry={Math.abs(p2.y - p1.y) / 2}
+                    fill={fillColor}
+                    fillOpacity={fillOpacity}
+                    stroke={strokeColor}
+                    strokeWidth={strokeW}
+                    strokeOpacity={strokeOpacity}
+                    strokeDasharray={dash}
+                  />
+                );
+              }
+              if (d.tipo === 'triangle') {
+                const verts = getTriangleVertices(p1, p2);
+                return (
+                  <polygon
+                    data-testid={`map-drawing-${d.id}`}
+                    points={verts.map((pt) => `${pt.x},${pt.y}`).join(' ')}
+                    fill={fillColor}
+                    fillOpacity={fillOpacity}
+                    stroke={strokeColor}
+                    strokeWidth={strokeW}
+                    strokeOpacity={strokeOpacity}
+                    strokeDasharray={dash}
+                    strokeLinejoin="round"
+                  />
+                );
+              }
+              if (d.tipo === 'cone') {
+                const verts = getConeVertices(p1, p2);
+                return (
+                  <polygon
+                    data-testid={`map-drawing-${d.id}`}
+                    points={verts.map((pt) => `${pt.x},${pt.y}`).join(' ')}
+                    fill={fillColor}
+                    fillOpacity={fillOpacity}
+                    stroke={strokeColor}
+                    strokeWidth={strokeW}
+                    strokeOpacity={strokeOpacity}
+                    strokeDasharray={dash}
+                    strokeLinejoin="round"
+                  />
+                );
+              }
+              return null;
+            };
+
             return (
-              <path
-                key={d.id}
-                d={pathData}
-                fill="none"
-                stroke={d.cor}
-                strokeWidth={d.espessura}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
+              <g key={d.id}>
+                {renderShapeNode()}
+                {bbox && (
+                  <rect
+                    x={bbox.x}
+                    y={bbox.y}
+                    width={bbox.width}
+                    height={bbox.height}
+                    rx={4}
+                    fill={isHoveredErase ? 'rgba(132, 63, 58, 0.14)' : 'none'}
+                    stroke={isHoveredErase ? '#843F3A' : '#E3CB80'}
+                    strokeWidth={1.8}
+                    strokeDasharray="6 4"
+                  />
+                )}
+                {badge && (
+                  <g data-testid={`drawing-badge-${d.id}`}>
+                    <rect
+                      x={badge.badgeX - Math.max(46, badge.label.length * 7.6 + 14)}
+                      y={badge.badgeY - 12}
+                      width={Math.max(46, badge.label.length * 7.6 + 14)}
+                      height={22}
+                      rx={6}
+                      fill="rgba(16, 15, 13, 0.9)"
+                      stroke="rgba(196, 166, 87, 0.65)"
+                      strokeWidth={1.2}
+                    />
+                    <text
+                      x={badge.badgeX - Math.max(46, badge.label.length * 7.6 + 14) / 2}
+                      y={badge.badgeY + 3}
+                      textAnchor="middle"
+                      fill="#E8E1D2"
+                      fontSize="11"
+                      fontWeight="700"
+                      fontFamily="monospace"
+                    >
+                      {badge.label}
+                    </text>
+                  </g>
+                )}
+              </g>
             );
           })}
 
+          {/* Live Freehand Pencil Preview */}
           {currentStroke.length > 1 && (
             <path
+              data-testid="draw-freehand-draft"
               d={currentStroke.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`).join(' ')}
               fill="none"
-              stroke="#C4A657"
-              strokeWidth={4}
+              stroke={drawStyle.color}
+              strokeWidth={drawStyle.strokeWidth}
+              strokeOpacity={getEffectiveStrokeOpacity(drawStyle.strokeStyle)}
+              strokeDasharray={getStrokeDashArray(drawStyle.strokeStyle, drawStyle.strokeWidth)}
               strokeLinecap="round"
+              strokeLinejoin="round"
             />
+          )}
+
+          {/* Live Preset Shape Drag Preview + Live ft Dimension Badge (e.g. 21×22ft) */}
+          {drawShapeDraft && (() => {
+            const p1 = drawShapeDraft.start;
+            const p2 = drawShapeDraft.end;
+            const dash = getStrokeDashArray(drawStyle.strokeStyle, drawStyle.strokeWidth);
+            const strokeOp = getEffectiveStrokeOpacity(drawStyle.strokeStyle);
+            const fillCol = drawStyle.filled ? drawStyle.color : 'none';
+            const fillOp = drawStyle.filled ? drawStyle.fillOpacity : 0;
+            const liveBadge = drawStyle.showDimensions
+              ? computeDrawingDimensionBadge(
+                  drawShapeDraft.mode,
+                  [p1, p2],
+                  gridSize,
+                  scene.escalaUnidade
+                )
+              : null;
+
+            return (
+              <g data-testid="draw-shape-draft">
+                {drawShapeDraft.mode === 'line' && (
+                  <line
+                    x1={p1.x}
+                    y1={p1.y}
+                    x2={p2.x}
+                    y2={p2.y}
+                    stroke={drawStyle.color}
+                    strokeWidth={drawStyle.strokeWidth}
+                    strokeOpacity={strokeOp}
+                    strokeDasharray={dash}
+                    strokeLinecap="round"
+                  />
+                )}
+                {drawShapeDraft.mode === 'arrow' && (
+                  <g opacity={strokeOp}>
+                    <line
+                      x1={p1.x}
+                      y1={p1.y}
+                      x2={p2.x}
+                      y2={p2.y}
+                      stroke={drawStyle.color}
+                      strokeWidth={drawStyle.strokeWidth}
+                      strokeDasharray={dash}
+                      strokeLinecap="round"
+                    />
+                    <polygon
+                      points={getArrowHeadPoints(p1, p2, drawStyle.strokeWidth)
+                        .map((pt) => `${pt.x},${pt.y}`)
+                        .join(' ')}
+                      fill={drawStyle.color}
+                    />
+                  </g>
+                )}
+                {drawShapeDraft.mode === 'rect' && (
+                  <rect
+                    x={Math.min(p1.x, p2.x)}
+                    y={Math.min(p1.y, p2.y)}
+                    width={Math.abs(p2.x - p1.x)}
+                    height={Math.abs(p2.y - p1.y)}
+                    rx={2}
+                    fill={fillCol}
+                    fillOpacity={fillOp}
+                    stroke={drawStyle.color}
+                    strokeWidth={drawStyle.strokeWidth}
+                    strokeOpacity={strokeOp}
+                    strokeDasharray={dash}
+                  />
+                )}
+                {drawShapeDraft.mode === 'circle' && (
+                  <ellipse
+                    cx={(p1.x + p2.x) / 2}
+                    cy={(p1.y + p2.y) / 2}
+                    rx={Math.abs(p2.x - p1.x) / 2}
+                    ry={Math.abs(p2.y - p1.y) / 2}
+                    fill={fillCol}
+                    fillOpacity={fillOp}
+                    stroke={drawStyle.color}
+                    strokeWidth={drawStyle.strokeWidth}
+                    strokeOpacity={strokeOp}
+                    strokeDasharray={dash}
+                  />
+                )}
+                {drawShapeDraft.mode === 'triangle' && (
+                  <polygon
+                    points={getTriangleVertices(p1, p2)
+                      .map((pt) => `${pt.x},${pt.y}`)
+                      .join(' ')}
+                    fill={fillCol}
+                    fillOpacity={fillOp}
+                    stroke={drawStyle.color}
+                    strokeWidth={drawStyle.strokeWidth}
+                    strokeOpacity={strokeOp}
+                    strokeDasharray={dash}
+                    strokeLinejoin="round"
+                  />
+                )}
+                {drawShapeDraft.mode === 'cone' && (
+                  <polygon
+                    points={getConeVertices(p1, p2)
+                      .map((pt) => `${pt.x},${pt.y}`)
+                      .join(' ')}
+                    fill={fillCol}
+                    fillOpacity={fillOp}
+                    stroke={drawStyle.color}
+                    strokeWidth={drawStyle.strokeWidth}
+                    strokeOpacity={strokeOp}
+                    strokeDasharray={dash}
+                    strokeLinejoin="round"
+                  />
+                )}
+                {liveBadge && (
+                  <g data-testid="draw-live-dimension-badge">
+                    <rect
+                      x={liveBadge.badgeX - Math.max(52, liveBadge.label.length * 7.8 + 16)}
+                      y={liveBadge.badgeY - 12}
+                      width={Math.max(52, liveBadge.label.length * 7.8 + 16)}
+                      height={24}
+                      rx={6}
+                      fill="rgba(16, 15, 13, 0.94)"
+                      stroke="#C4A657"
+                      strokeWidth={1.4}
+                    />
+                    <text
+                      x={
+                        liveBadge.badgeX -
+                        Math.max(52, liveBadge.label.length * 7.8 + 16) / 2
+                      }
+                      y={liveBadge.badgeY + 4}
+                      textAnchor="middle"
+                      fill="#E3CB80"
+                      fontSize="12"
+                      fontWeight="700"
+                      fontFamily="monospace"
+                    >
+                      {liveBadge.label}
+                    </text>
+                  </g>
+                )}
+              </g>
+            );
+          })()}
+
+          {/* Subtle Magnetic Grid Snap Guides (active when drawing or dragging shapes near a grid line) */}
+          {drawSnapGuides && (
+            <g className="pointer-events-none">
+              {drawSnapGuides.x !== null && (
+                <line
+                  data-testid="draw-snap-guide-x"
+                  x1={drawSnapGuides.x}
+                  y1={0}
+                  x2={drawSnapGuides.x}
+                  y2={mapHeightPx}
+                  stroke="#E3CB80"
+                  strokeWidth={1.2}
+                  strokeOpacity={0.55}
+                  strokeDasharray="6 6"
+                />
+              )}
+              {drawSnapGuides.y !== null && (
+                <line
+                  data-testid="draw-snap-guide-y"
+                  x1={0}
+                  y1={drawSnapGuides.y}
+                  x2={mapWidthPx}
+                  y2={drawSnapGuides.y}
+                  stroke="#E3CB80"
+                  strokeWidth={1.2}
+                  strokeOpacity={0.55}
+                  strokeDasharray="6 6"
+                />
+              )}
+            </g>
           )}
 
           {/* Ruler / Measure Line */}
@@ -2432,6 +3089,125 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
               </text>
             </g>
           )}
+        </svg>
+
+        {/* Animated Targeted Damage Dotted Lines Layer (visible to all players) */}
+        <svg
+          data-testid="damage-target-lines-svg"
+          viewBox={`0 0 ${mapWidthPx} ${mapHeightPx}`}
+          className="absolute inset-0 w-full h-full pointer-events-none z-[35]"
+        >
+          {activeTargetLines.map((line) => {
+            if (line.sceneId !== scene.id) return null;
+            const endpoints = resolveTargetLineEndpoints(
+              scene.tokens,
+              line.attackerTokenId,
+              line.targetTokenId,
+              gridSize
+            );
+            if (!endpoints) return null;
+            const { x1, y1, x2, y2 } = endpoints;
+            const maskId = `target-line-mask-${line.id.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+            const lineColor = line.color || '#C43E37';
+            const targetTok = scene.tokens.find((t) => t.id === line.targetTokenId);
+            const targetRadius =
+              Math.max(targetTok?.larguraQuadrados || 1, targetTok?.alturaQuadrados || 1) *
+              gridSize *
+              0.52;
+
+            return (
+              <g key={line.id} data-testid={`damage-target-line-${line.id}`}>
+                <defs>
+                  <mask
+                    id={maskId}
+                    maskUnits="userSpaceOnUse"
+                    x={0}
+                    y={0}
+                    width={mapWidthPx}
+                    height={mapHeightPx}
+                  >
+                    <line
+                      x1={x1}
+                      y1={y1}
+                      x2={x2}
+                      y2={y2}
+                      pathLength={100}
+                      stroke="white"
+                      strokeWidth={24}
+                      strokeLinecap="round"
+                      strokeDasharray="100 100"
+                      className="target-line-mask-reveal"
+                    />
+                  </mask>
+                </defs>
+
+                {/* Marching dotted line revealed from attacker -> target, fades out, pauses, repeats */}
+                <g mask={`url(#${maskId})`}>
+                  <line
+                    x1={x1}
+                    y1={y1}
+                    x2={x2}
+                    y2={y2}
+                    stroke="#100F0D"
+                    strokeWidth={8}
+                    strokeOpacity={0.75}
+                    strokeLinecap="round"
+                    strokeDasharray="2 13"
+                    className="target-line-dots-march"
+                  />
+                  <line
+                    x1={x1}
+                    y1={y1}
+                    x2={x2}
+                    y2={y2}
+                    stroke="#E3CB80"
+                    strokeWidth={4.5}
+                    strokeLinecap="round"
+                    strokeDasharray="2 13"
+                    className="target-line-dots-march"
+                  />
+                  <line
+                    x1={x1}
+                    y1={y1}
+                    x2={x2}
+                    y2={y2}
+                    stroke={lineColor}
+                    strokeWidth={3}
+                    strokeOpacity={0.9}
+                    strokeLinecap="round"
+                    strokeDasharray="7 8"
+                    className="target-line-dots-march"
+                  />
+                </g>
+
+                {/* Traveling bright crimson/gold spearhead dot at the leading tip */}
+                <line
+                  x1={x1}
+                  y1={y1}
+                  x2={x2}
+                  y2={y2}
+                  pathLength={100}
+                  stroke="#E3CB80"
+                  strokeWidth={11}
+                  strokeLinecap="round"
+                  strokeDasharray="0.01 100"
+                  className="target-line-dot-travel"
+                />
+
+                {/* Pulsing ring around target token when the traveling line arrives */}
+                <circle
+                  cx={x2}
+                  cy={y2}
+                  r={targetRadius}
+                  fill="none"
+                  stroke={lineColor}
+                  strokeWidth={3.5}
+                  strokeDasharray="7 5"
+                  className="target-line-ring-pulse"
+                />
+              </g>
+            );
+          })}
         </svg>
 
         {/* Dynamic Fog of War & Owlbear-Style Manual Area Fog Canvas Layer */}
@@ -3044,6 +3820,8 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
                 tokenDomNodesRef.current[token.id] = el;
               }}
               data-testid={`map-token-${token.id}`}
+              onPointerEnter={() => onHoverToken?.(token.id)}
+              onPointerLeave={() => onHoverToken?.(null)}
               onPointerDown={(e) => startDraggingToken(e, token)}
               onContextMenu={(e) => {
                 e.preventDefault();
@@ -3337,6 +4115,40 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
           }}
           onUndoLastArea={() => onUndoFogArea?.()}
           onClearAllAreas={() => onClearFogAreas?.()}
+          onCloseTool={() => onChangeActiveTool?.('hand')}
+        />
+      )}
+
+      {/* Tactical Pencil & Preset Shapes Toolbar (Color, Width, Brush Style, Shapes, Measurements, Eraser) */}
+      {activeTool === 'draw' && (
+        <DrawToolOverlay
+          sidebarOpen={sidebarOpen}
+          playersPanelOpen={playersPanelOpen}
+          styleConfig={drawStyle}
+          onChangeStyle={(next) => {
+            setDrawStyle(next);
+            if (next.mode !== 'eraser') {
+              setHoveredEraseDrawingId(null);
+            }
+            if (next.mode !== 'move') {
+              setHoveredMoveDrawingId(null);
+              setDrawSnapGuides(null);
+            }
+          }}
+          drawingCount={scene.desenhos.filter((d) => d.tipo !== 'text').length}
+          selectedDrawingId={selectedDrawingId}
+          onDeleteSelected={() => {
+            if (!selectedDrawingId) return;
+            onDeleteDrawing?.(selectedDrawingId);
+            setSelectedDrawingId(null);
+          }}
+          onClearAllDrawings={() => {
+            setSelectedDrawingId(null);
+            setHoveredEraseDrawingId(null);
+            setHoveredMoveDrawingId(null);
+            setDrawSnapGuides(null);
+            onClearNonTextDrawings?.();
+          }}
           onCloseTool={() => onChangeActiveTool?.('hand')}
         />
       )}

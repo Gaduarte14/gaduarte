@@ -97,6 +97,12 @@ export interface SpellSlotLevel {
   usados: number;
 }
 
+export interface SheetFeatureEntry {
+  id: string;
+  nome: string;
+  descricao: string;
+}
+
 export interface CharacterSheet {
   id: string;
   nomePersonagem: string;
@@ -104,6 +110,10 @@ export interface CharacterSheet {
   subclasse?: string;
   sobreClasse?: string;
   sobreSubclasse?: string;
+  tracoEspecie?: string;
+  habilidadesClasse?: SheetFeatureEntry[];
+  habilidadesSubclasse?: SheetFeatureEntry[];
+  talentos?: SheetFeatureEntry[];
   nivel: number;
   antecedente: string;
   nomeJogador: string;
@@ -260,10 +270,16 @@ export interface MapToken {
 
 export interface MapDrawing {
   id: string;
-  tipo: 'freehand' | 'line' | 'rect' | 'circle' | 'text';
+  tipo: 'freehand' | 'line' | 'arrow' | 'rect' | 'circle' | 'triangle' | 'cone' | 'text';
   pontos: { x: number; y: number }[];
   cor: string;
   espessura: number;
+  estiloTraco?: 'solid' | 'dashed' | 'dotted' | 'marker';
+  opacidade?: number;
+  preenchido?: boolean;
+  corPreenchimento?: string;
+  opacidadePreenchimento?: number;
+  mostrarMedida?: boolean;
   texto?: string;
   fonteFamilia?: string;
   tamanhoFonte?: number;
@@ -415,6 +431,46 @@ export interface ConnectedPlayer {
   online: boolean;
 }
 
+export type DamageTypeKey =
+  | 'necrotico'
+  | 'radiante'
+  | 'fogo'
+  | 'frio'
+  | 'eletrico'
+  | 'acido'
+  | 'veneno'
+  | 'trovejante'
+  | 'psiquico'
+  | 'energia'
+  | 'cortante'
+  | 'perfurante'
+  | 'contundente';
+
+export type DamageMultiplier = 'normal' | 'resist' | 'vuln';
+
+export interface ActiveDamageTargetLine {
+  id: string;
+  sceneId: string;
+  attackerTokenId: string;
+  targetTokenId: string;
+  ownerSessionId: string;
+  ownerName: string;
+  color: string;
+  createdAt: number;
+}
+
+export interface BloodDamageAlertEvent {
+  id: string;
+  roomCode: string;
+  sceneId: string;
+  targetTokenId: string;
+  targetFichaId?: string;
+  targetName: string;
+  totalDamage: number;
+  breakdownSummary: string;
+  ts: number;
+}
+
 export interface CampaignState {
   id: string;
   nomeCampanha: string;
@@ -434,4 +490,5 @@ export interface CampaignState {
   pastasMusica: MusicFolder[];
   faixasMusica: MusicTrack[];
   jogadoresConectados: ConnectedPlayer[];
+  linhasAlvoAtivas?: ActiveDamageTargetLine[];
 }
