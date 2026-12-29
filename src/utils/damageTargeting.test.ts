@@ -5,10 +5,14 @@ import {
   applyMultiplierToValue,
   computeMultiDamageBreakdown,
   evaluateDamageTypeInput,
+  formatDamageMultiplierTag,
+  getSheetDefenseForDamageType,
   pruneStaleTargetLines,
   removeActiveTargetLines,
+  resolveEffectiveDamageMultiplier,
   resolveInitialAttackerAndTarget,
   resolveTargetLineEndpoints,
+  sanitizeDamageDefenses,
   shouldShowBloodOverlayForViewer,
   upsertActiveTargetLine,
 } from './damageTargeting.ts';
@@ -342,5 +346,65 @@ describe('damageTargeting', () => {
     assert.equal(removeActiveTargetLines(up3, { ownerSessionId: 'u1' }).length, 1);
     assert.equal(removeActiveTargetLines(up3, { tokenId: 'y' }).length, 1);
     assert.equal(pruneStaleTargetLines(up3, 600000, 200000).length, 1);
+  });
+
+  it('automatically applies sheet resistances (1/2) and immunities (0) during damage calculation', () => {
+    assert.equal(applyMultiplierToValue(18, 'immune'), 0);
+    assert.equal(formatDamageMultiplierTag('immune'), 'Imune · 0');
+
+    const cleaned = sanitizeDamageDefenses({
+      fogo: 'resistencia',
+      veneno: 'imunidade',
+      cortante: 'invalido' as unknown as 'resistencia',
+    });
+    assert.deepEqual(cleaned, { fogo: 'resistencia', veneno: 'imunidade' });
+    assert.equal(getSheetDefenseForDamageType(cleaned, 'fogo'), 'resistencia');
+    assert.equal(getSheetDefenseForDamageType(cleaned, 'veneno'), 'imunidade');
+    assert.equal(getSheetDefenseForDamageType(cleaned, 'cortante'), null);
+
+    // Non-stacking resistance & vulnerability cancellation (D&D 5e)
+    assert.deepEqual(resolveEffectiveDamageMultiplier('normal', 'resistencia'), {
+      effectiveMultiplier: 'resist',
+      defenseApplied: 'resistencia',
+    });
+    assert.deepEqual(resolveEffectiveDamageMultiplier('resist', 'resistencia'), {
+      effectiveMultiplier: 'resist',
+      defenseApplied: 'resistencia',
+    });
+    assert.deepEqual(resolveEffectiveDamageMultiplier('vuln', 'resistencia'), {
+      effectiveMultiplier: 'normal',
+      defenseApplied: 'resistencia',
+    });
+    assert.deepEqual(resolveEffectiveDamageMultiplier('vuln', 'imunidade'), {
+      effectiveMultiplier: 'immune',
+      defenseApplied: 'imunidade',
+    });
+
+    // Multi-type attack against target with Fire Resistance and Poison Immunity
+    const res = computeMultiDamageBreakdown(
+      [
+        { type: 'fogo', raw: '11' }, // floor(11/2) = 5
+        { type: 'veneno', raw: '14' }, // immune -> 0
+        { type: 'cortante', raw: '6' }, // normal -> 6
+      ],
+      cleaned
+    );
+    assert.equal(res.error, undefined);
+    assert.equal(res.totalRaw, 31);
+    assert.equal(res.totalFinal, 11);
+    assert.equal(res.items[0].finalTotal, 5);
+    assert.equal(res.items[0].defenseApplied, 'resistencia');
+    assert.equal(res.items[1].finalTotal, 0);
+    assert.equal(res.items[1].defenseApplied, 'imunidade');
+    assert.equal(res.items[2].finalTotal, 6);
+    assert.equal(res.items[2].defenseApplied, null);
+
+    // Purely immune hit deals 0 totalFinal damage
+    const immuneOnly = computeMultiDamageBreakdown(
+      [{ type: 'veneno', raw: '20' }],
+      cleaned
+    );
+    assert.equal(immuneOnly.totalRaw, 20);
+    assert.equal(immuneOnly.totalFinal, 0);
   });
 });

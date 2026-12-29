@@ -2348,11 +2348,6 @@ export default function App() {
       return { ok: false, error: 'Token alvo não encontrado nesta cena.' };
     }
 
-    const breakdown = computeMultiDamageBreakdown(entries);
-    if (breakdown.error) {
-      return { ok: false, error: breakdown.error };
-    }
-
     const normalizeName = (value?: string | null) =>
       (value || '')
         .normalize('NFD')
@@ -2371,6 +2366,11 @@ export default function App() {
             (f) => !f.ehMestreOculto && normalizeName(f.nomePersonagem) === targetTokenNameNorm
           ) || null
         : null);
+
+    const breakdown = computeMultiDamageBreakdown(entries, targetSheet?.resistenciasDano);
+    if (breakdown.error) {
+      return { ok: false, error: breakdown.error };
+    }
 
     const adapter: SheetHpAdapter = {
       id: targetSheet?.id,
@@ -2499,15 +2499,21 @@ export default function App() {
     const rollsForLog: ParsedRollGroup[] = [
       ...breakdown.items.map((it) => {
         const multTag = formatDamageMultiplierTag(it.multiplier);
+        const defenseLabel =
+          it.defenseApplied === 'imunidade'
+            ? 'Imune · 0'
+            : it.defenseApplied === 'resistencia'
+              ? 'Resistência · ½'
+              : multTag;
         return {
-          label: `${it.label}${multTag ? ` [${multTag}]` : ''}`,
+          label: `${it.label}${defenseLabel ? ` [${defenseLabel}]` : ''}`,
           formula: it.formula,
           results: [
             {
               t: it.finalTotal,
               d:
-                it.detail !== String(it.finalTotal)
-                  ? `${it.detail}${multTag ? ` → ${it.finalTotal}` : ''}`
+                it.detail !== String(it.finalTotal) || Boolean(defenseLabel)
+                  ? `${it.detail}${defenseLabel ? ` → ${it.finalTotal}` : ''}`
                   : String(it.finalTotal),
             },
           ],
@@ -4174,30 +4180,53 @@ export default function App() {
       )}
 
       {/* T-Key Floating Targeted Damage Panel */}
-      {damagePanelState && !showRoomsScreen && !showCampaignHub && !roomEntryLoading && (
-        <DamageTargetPanel
-          tokens={activeScene.tokens}
-          attackerTokenId={damagePanelState.attackerTokenId}
-          targetTokenId={damagePanelState.targetTokenId}
-          sidebarOpen={sidebarOpen}
-          onChangeAttacker={(tokId) => {
-            setDamagePanelState((prev) => {
-              if (!prev) return prev;
-              publishActiveDamagePair(prev.lineId, tokId, prev.targetTokenId);
-              return { ...prev, attackerTokenId: tokId };
-            });
-          }}
-          onChangeTarget={(tokId) => {
-            setDamagePanelState((prev) => {
-              if (!prev) return prev;
-              publishActiveDamagePair(prev.lineId, prev.attackerTokenId, tokId);
-              return { ...prev, targetTokenId: tokId };
-            });
-          }}
-          onApply={handleApplyTargetedDamage}
-          onClose={handleCloseDamagePanel}
-        />
-      )}
+      {damagePanelState && !showRoomsScreen && !showCampaignHub && !roomEntryLoading && (() => {
+        const panelTargetToken = damagePanelState.targetTokenId
+          ? activeScene.tokens.find((t) => t.id === damagePanelState.targetTokenId) || null
+          : null;
+        const norm = (v?: string | null) =>
+          (v || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase()
+            .replace(/\s+/g, ' ')
+            .trim();
+        const panelTargetSheet = panelTargetToken
+          ? (panelTargetToken.fichaId
+              ? campaign.fichas.find((f) => f.id === panelTargetToken.fichaId) || null
+              : null) ||
+            (norm(panelTargetToken.nome)
+              ? campaign.fichas.find(
+                  (f) => !f.ehMestreOculto && norm(f.nomePersonagem) === norm(panelTargetToken.nome)
+                ) || null
+              : null)
+          : null;
+        return (
+          <DamageTargetPanel
+            tokens={activeScene.tokens}
+            attackerTokenId={damagePanelState.attackerTokenId}
+            targetTokenId={damagePanelState.targetTokenId}
+            targetDefenses={panelTargetSheet?.resistenciasDano}
+            sidebarOpen={sidebarOpen}
+            onChangeAttacker={(tokId) => {
+              setDamagePanelState((prev) => {
+                if (!prev) return prev;
+                publishActiveDamagePair(prev.lineId, tokId, prev.targetTokenId);
+                return { ...prev, attackerTokenId: tokId };
+              });
+            }}
+            onChangeTarget={(tokId) => {
+              setDamagePanelState((prev) => {
+                if (!prev) return prev;
+                publishActiveDamagePair(prev.lineId, prev.attackerTokenId, tokId);
+                return { ...prev, targetTokenId: tokId };
+              });
+            }}
+            onApply={handleApplyTargetedDamage}
+            onClose={handleCloseDamagePanel}
+          />
+        );
+      })()}
 
       {/* Dripping Blood Overlay — rendered strictly only on the damaged token owner's screen */}
       <BloodDamageOverlay

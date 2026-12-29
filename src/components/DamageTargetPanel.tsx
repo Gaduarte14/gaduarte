@@ -1,16 +1,24 @@
 import React, { useMemo, useState } from 'react';
-import { AlertCircle, Crosshair, Flame, X } from 'lucide-react';
+import { AlertCircle, Crosshair, Flame, Shield, X } from 'lucide-react';
 import {
   DAMAGE_TYPES,
   DAMAGE_TYPE_MAP,
+  getSheetDefenseForDamageType,
+  resolveEffectiveDamageMultiplier,
   type DamageTypeInputEntry,
 } from '../utils/damageTargeting.ts';
-import type { DamageMultiplier, DamageTypeKey, MapToken } from '../types/vtt.ts';
+import type {
+  DamageDefenseType,
+  DamageMultiplier,
+  DamageTypeKey,
+  MapToken,
+} from '../types/vtt.ts';
 
 interface DamageTargetPanelProps {
   tokens: MapToken[];
   attackerTokenId: string | null;
   targetTokenId: string | null;
+  targetDefenses?: Partial<Record<DamageTypeKey, DamageDefenseType>> | null;
   sidebarOpen?: boolean;
   onChangeAttacker: (tokenId: string) => void;
   onChangeTarget: (tokenId: string) => void;
@@ -28,6 +36,7 @@ export const DamageTargetPanel: React.FC<DamageTargetPanelProps> = ({
   tokens,
   attackerTokenId,
   targetTokenId,
+  targetDefenses,
   sidebarOpen = false,
   onChangeAttacker,
   onChangeTarget,
@@ -175,11 +184,18 @@ export const DamageTargetPanel: React.FC<DamageTargetPanelProps> = ({
           <div className="grid grid-cols-3 sm:grid-cols-4 gap-1">
             {DAMAGE_TYPES.map((dt) => {
               const checked = selectedTypes.includes(dt.key);
+              const sheetDef = getSheetDefenseForDamageType(targetDefenses, dt.key);
               return (
                 <label
                   key={dt.key}
                   data-testid={`damage-type-checkbox-${dt.key}`}
-                  title={dt.shortDesc}
+                  title={
+                    sheetDef === 'imunidade'
+                      ? `${dt.shortDesc} — Alvo IMUNE (0 dano)`
+                      : sheetDef === 'resistencia'
+                        ? `${dt.shortDesc} — Alvo RESISTENTE (½ dano)`
+                        : dt.shortDesc
+                  }
                   className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] cursor-pointer transition-colors select-none ${
                     checked
                       ? 'bg-[#2C281F] border-[#C4A657] text-[#E8E1D2]'
@@ -196,7 +212,17 @@ export const DamageTargetPanel: React.FC<DamageTargetPanelProps> = ({
                     className="w-1.5 h-1.5 rounded-full shrink-0"
                     style={{ backgroundColor: dt.color }}
                   />
-                  <span className="truncate font-medium">{dt.label}</span>
+                  <span className="truncate font-medium flex-1">{dt.label}</span>
+                  {sheetDef === 'imunidade' && (
+                    <span className="text-[9px] font-mono font-bold px-1 rounded bg-[#C4A657]/25 text-[#E3CB80] shrink-0">
+                      0
+                    </span>
+                  )}
+                  {sheetDef === 'resistencia' && (
+                    <span className="text-[9px] font-mono font-bold px-1 rounded bg-[#547C55]/30 text-[#8FD191] shrink-0">
+                      ½
+                    </span>
+                  )}
                 </label>
               );
             })}
@@ -225,7 +251,12 @@ export const DamageTargetPanel: React.FC<DamageTargetPanelProps> = ({
             <div className="space-y-1.5">
               {selectedTypes.map((typeKey) => {
                 const meta = DAMAGE_TYPE_MAP[typeKey];
-                const mult = multipliers[typeKey] || 'normal';
+                const manualMult = multipliers[typeKey] || 'normal';
+                const sheetDef = getSheetDefenseForDamageType(targetDefenses, typeKey);
+                const { effectiveMultiplier } = resolveEffectiveDamageMultiplier(
+                  manualMult,
+                  sheetDef
+                );
                 return (
                   <div
                     key={typeKey}
@@ -233,35 +264,64 @@ export const DamageTargetPanel: React.FC<DamageTargetPanelProps> = ({
                     className="space-y-0.5"
                   >
                     <div className="flex items-center justify-between gap-2 px-0.5">
-                      <span className="text-[11px] font-semibold flex items-center gap-1.5 text-[#E8E1D2]">
+                      <span className="text-[11px] font-semibold flex items-center gap-1.5 text-[#E8E1D2] min-w-0">
                         <span
                           className="w-2 h-2 rounded-full shrink-0"
                           style={{ backgroundColor: meta.color }}
                         />
-                        {meta.label}
-                      </span>
-                      <div className="flex items-center gap-1">
-                        {MULTIPLIER_OPTIONS.map((opt) => (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            title={opt.title}
-                            onClick={() =>
-                              setMultipliers((prev) => ({ ...prev, [typeKey]: opt.value }))
-                            }
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-colors cursor-pointer ${
-                              mult === opt.value
-                                ? opt.value === 'vuln'
-                                  ? 'bg-[#843F3A] border-[#843F3A] text-[#E8E1D2]'
-                                  : opt.value === 'resist'
-                                    ? 'bg-[#547C55] border-[#547C55] text-[#E8E1D2]'
-                                    : 'bg-[#C4A657] border-[#C4A657] text-[#100F0D]'
-                                : 'bg-[#100F0D] border-[#373126] text-[#989080] hover:text-[#E8E1D2]'
-                            }`}
+                        <span className="truncate">{meta.label}</span>
+                        {sheetDef === 'imunidade' && (
+                          <span
+                            data-testid={`damage-defense-badge-${typeKey}`}
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#C4A657]/20 border border-[#C4A657]/70 text-[9px] font-bold text-[#E3CB80] shrink-0"
                           >
-                            {opt.label}
-                          </button>
-                        ))}
+                            <Shield className="w-2.5 h-2.5" />
+                            Imune (0)
+                          </span>
+                        )}
+                        {sheetDef === 'resistencia' && (
+                          <span
+                            data-testid={`damage-defense-badge-${typeKey}`}
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#547C55]/25 border border-[#547C55]/75 text-[9px] font-bold text-[#A5DBA7] shrink-0"
+                          >
+                            <Shield className="w-2.5 h-2.5" />
+                            Resistência (½)
+                          </span>
+                        )}
+                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {MULTIPLIER_OPTIONS.map((opt) => {
+                          const isSelected =
+                            sheetDef === 'imunidade'
+                              ? false
+                              : effectiveMultiplier === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              disabled={sheetDef === 'imunidade'}
+                              title={
+                                sheetDef === 'imunidade'
+                                  ? 'Alvo é imune a este dano na ficha (0 dano)'
+                                  : opt.title
+                              }
+                              onClick={() =>
+                                setMultipliers((prev) => ({ ...prev, [typeKey]: opt.value }))
+                              }
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                                isSelected
+                                  ? opt.value === 'vuln'
+                                    ? 'bg-[#843F3A] border-[#843F3A] text-[#E8E1D2]'
+                                    : opt.value === 'resist'
+                                      ? 'bg-[#547C55] border-[#547C55] text-[#E8E1D2]'
+                                      : 'bg-[#C4A657] border-[#C4A657] text-[#100F0D]'
+                                  : 'bg-[#100F0D] border-[#373126] text-[#989080] hover:text-[#E8E1D2]'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                     <input

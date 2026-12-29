@@ -5,6 +5,7 @@ import type {
   ActiveDamageTargetLine,
   BloodDamageAlertEvent,
   CharacterSheet,
+  DamageDefenseType,
   DamageMultiplier,
   DamageTypeKey,
   MapToken,
@@ -54,6 +55,7 @@ export interface EvaluatedDamageItem {
   formula: string;
   detail: string;
   multiplier: DamageMultiplier;
+  defenseApplied?: DamageDefenseType | null;
   rawTotal: number;
   finalTotal: number;
 }
@@ -65,8 +67,56 @@ export interface MultiDamageBreakdownResult {
   error?: string;
 }
 
+export function sanitizeDamageDefenses(
+  raw?: Partial<Record<DamageTypeKey, DamageDefenseType>> | null
+): Partial<Record<DamageTypeKey, DamageDefenseType>> {
+  if (!raw || typeof raw !== 'object') return {};
+  const cleaned: Partial<Record<DamageTypeKey, DamageDefenseType>> = {};
+  for (const dt of DAMAGE_TYPES) {
+    const val = raw[dt.key];
+    if (val === 'resistencia' || val === 'imunidade') {
+      cleaned[dt.key] = val;
+    }
+  }
+  return cleaned;
+}
+
+export function getSheetDefenseForDamageType(
+  defenses: Partial<Record<DamageTypeKey, DamageDefenseType>> | null | undefined,
+  type: DamageTypeKey
+): DamageDefenseType | null {
+  const val = defenses?.[type];
+  return val === 'resistencia' || val === 'imunidade' ? val : null;
+}
+
+/**
+ * Resolve o multiplicador efetivo de dano combinando escolha manual e defesas salvas na ficha (D&D 5e):
+ * - Imunidade sempre reduz o dano a 0.
+ * - Resistência reduz o dano pela metade (não acumula com outro ½; cancela 2× para 1×).
+ */
+export function resolveEffectiveDamageMultiplier(
+  requestedMultiplier: DamageMultiplier | undefined,
+  sheetDefense: DamageDefenseType | null
+): { effectiveMultiplier: DamageMultiplier; defenseApplied: DamageDefenseType | null } {
+  const manual = requestedMultiplier || 'normal';
+  if (sheetDefense === 'imunidade') {
+    return { effectiveMultiplier: 'immune', defenseApplied: 'imunidade' };
+  }
+  if (sheetDefense === 'resistencia') {
+    if (manual === 'vuln') {
+      return { effectiveMultiplier: 'normal', defenseApplied: 'resistencia' };
+    }
+    if (manual === 'immune') {
+      return { effectiveMultiplier: 'immune', defenseApplied: null };
+    }
+    return { effectiveMultiplier: 'resist', defenseApplied: 'resistencia' };
+  }
+  return { effectiveMultiplier: manual, defenseApplied: null };
+}
+
 export function applyMultiplierToValue(rawValue: number, multiplier: DamageMultiplier): number {
   const safe = Math.max(0, Number.isFinite(rawValue) ? rawValue : 0);
+  if (multiplier === 'immune') return 0;
   if (multiplier === 'resist') return Math.floor(safe / 2);
   if (multiplier === 'vuln') return Math.floor(safe * 2);
   return Math.floor(safe);
@@ -136,10 +186,12 @@ export function evaluateDamageTypeInput(
 }
 
 /**
- * Avalia todos os tipos de dano selecionados. Se qualquer caixa tiver erro, retorna erro e não aplica nada.
+ * Avalia todos os tipos de dano selecionados aplicando automaticamente Resistências (½) e Imunidades (0) da ficha alvo.
+ * Se qualquer caixa tiver erro, retorna erro e não aplica nada.
  */
 export function computeMultiDamageBreakdown(
-  entries: DamageTypeInputEntry[]
+  entries: DamageTypeInputEntry[],
+  targetDefenses?: Partial<Record<DamageTypeKey, DamageDefenseType>> | null
 ): MultiDamageBreakdownResult {
   if (!entries.length) {
     return {
@@ -152,7 +204,12 @@ export function computeMultiDamageBreakdown(
 
   const items: EvaluatedDamageItem[] = [];
   for (const entry of entries) {
-    const evaluated = evaluateDamageTypeInput(entry.type, entry.raw, entry.multiplier || 'normal');
+    const sheetDefense = getSheetDefenseForDamageType(targetDefenses, entry.type);
+    const { effectiveMultiplier, defenseApplied } = resolveEffectiveDamageMultiplier(
+      entry.multiplier,
+      sheetDefense
+    );
+    const evaluated = evaluateDamageTypeInput(entry.type, entry.raw, effectiveMultiplier);
     if (evaluated.error || !evaluated.item) {
       return {
         items: [],
@@ -161,7 +218,10 @@ export function computeMultiDamageBreakdown(
         error: evaluated.error || 'Erro ao calcular o dano.',
       };
     }
-    items.push(evaluated.item);
+    items.push({
+      ...evaluated.item,
+      defenseApplied,
+    });
   }
 
   const totalRaw = items.reduce((sum, it) => sum + it.rawTotal, 0);
@@ -317,6 +377,7 @@ export function pruneStaleTargetLines(
 }
 
 export function formatDamageMultiplierTag(multiplier: DamageMultiplier): string {
+  if (multiplier === 'immune') return 'Imune · 0';
   if (multiplier === 'resist') return '½';
   if (multiplier === 'vuln') return '2×';
   return '';

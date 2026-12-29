@@ -22,6 +22,8 @@ import type {
   CharacterAttack,
   CharacterMacro,
   CharacterSheet,
+  DamageDefenseType,
+  DamageTypeKey,
   InventoryItem,
   SheetFeatureEntry,
   SpellEntry,
@@ -43,6 +45,11 @@ import {
   hasConditionInList,
   toggleConditionInList,
 } from '../utils/dndRules.ts';
+import {
+  DAMAGE_TYPES,
+  DAMAGE_TYPE_MAP,
+  sanitizeDamageDefenses,
+} from '../utils/damageTargeting.ts';
 
 type FeatureCategoryKey = 'habilidadesClasse' | 'habilidadesSubclasse' | 'talentos';
 
@@ -170,10 +177,18 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
     descricao: string;
   } | null>(null);
 
+  // Resistências & Imunidades (+) Modal State
+  const [resistanceModalDraft, setResistanceModalDraft] = useState<
+    Partial<Record<DamageTypeKey, DamageDefenseType>> | null
+  >(null);
+
   useEffect(() => {
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (featureEditor) {
+      if (resistanceModalDraft) {
+        setResistanceModalDraft(null);
+        e.stopPropagation();
+      } else if (featureEditor) {
         setFeatureEditor(null);
         e.stopPropagation();
       } else if (featureViewer) {
@@ -186,7 +201,47 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
     };
     window.addEventListener('keydown', handleEsc);
     return () => window.removeEventListener('keydown', handleEsc);
-  }, [featureEditor, featureViewer, spellViewer]);
+  }, [resistanceModalDraft, featureEditor, featureViewer, spellViewer]);
+
+  const savedDefenses = sanitizeDamageDefenses(sheet.resistenciasDano);
+  const savedResistanceKeys = DAMAGE_TYPES.filter(
+    (dt) => savedDefenses[dt.key] === 'resistencia'
+  ).map((dt) => dt.key);
+  const savedImmunityKeys = DAMAGE_TYPES.filter(
+    (dt) => savedDefenses[dt.key] === 'imunidade'
+  ).map((dt) => dt.key);
+
+  const handleOpenResistanceModal = () => {
+    setResistanceModalDraft({ ...savedDefenses });
+  };
+
+  const handleSetDraftDefense = (
+    typeKey: DamageTypeKey,
+    value: DamageDefenseType | 'normal'
+  ) => {
+    setResistanceModalDraft((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev };
+      if (value === 'normal') {
+        delete next[typeKey];
+      } else {
+        next[typeKey] = value;
+      }
+      return next;
+    });
+  };
+
+  const handleConfirmResistances = () => {
+    if (!resistanceModalDraft) return;
+    updateField('resistenciasDano', sanitizeDamageDefenses(resistanceModalDraft));
+    setResistanceModalDraft(null);
+  };
+
+  const handleRemoveSavedDefense = (typeKey: DamageTypeKey) => {
+    const next = { ...savedDefenses };
+    delete next[typeKey];
+    updateField('resistenciasDano', sanitizeDamageDefenses(next));
+  };
 
   const handleLevelChange = (nextLevel: number) => {
     onUpdateSheet(applyLevelChangeToSheet(sheet, nextLevel));
@@ -1056,6 +1111,117 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
                       </div>
                     </div>
                   </div>
+                </div>
+
+                {/* RESISTÊNCIAS & IMUNIDADES A DANO — Aplicadas automaticamente ao sofrer dano */}
+                <div
+                  className="bg-[#2C281F] border border-[#373126] rounded-xl p-3.5 space-y-2.5"
+                  data-testid="sheet-resistances-panel"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-[#E3CB80] flex items-center gap-1.5">
+                        <Shield className="w-3.5 h-3.5 text-[#C4A657]" />
+                        Resistências
+                      </h3>
+                      <span className="text-[10px] text-[#989080] block">
+                        Resistências (½) e Imunidades (0) checadas automaticamente no dano
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleOpenResistanceModal}
+                      data-testid="sheet-resistances-add-btn"
+                      aria-label="Adicionar ou editar resistências e imunidades"
+                      title="Selecionar resistências e imunidades a dano"
+                      className="w-7 h-7 rounded-lg bg-[#C4A657] hover:bg-[#E3CB80] text-[#100F0D] font-bold flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {savedResistanceKeys.length === 0 && savedImmunityKeys.length === 0 ? (
+                    <div className="rounded-lg border border-dashed border-[#373126] bg-[#100F0D]/70 px-3 py-2 text-[11px] text-[#989080]">
+                      Nenhuma resistência ou imunidade definida. Clique no{' '}
+                      <span className="text-[#E3CB80] font-bold">+</span> para adicionar.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {savedResistanceKeys.length > 0 && (
+                        <div className="space-y-1">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#547C55] block">
+                            Resistência (½ dano)
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {savedResistanceKeys.map((key) => {
+                              const meta = DAMAGE_TYPE_MAP[key];
+                              return (
+                                <span
+                                  key={key}
+                                  data-testid={`saved-defense-resistencia-${key}`}
+                                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#100F0D] border border-[#547C55]/70 text-[11px] text-[#E8E1D2]"
+                                >
+                                  <span
+                                    className="w-2 h-2 rounded-full shrink-0"
+                                    style={{ backgroundColor: meta.color }}
+                                  />
+                                  <span className="font-medium">{meta.label}</span>
+                                  <span className="text-[10px] font-mono font-bold text-[#547C55]">
+                                    ½
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveSavedDefense(key)}
+                                    aria-label={`Remover resistência a ${meta.label}`}
+                                    className="text-[#989080] hover:text-[#843F3A] cursor-pointer ml-0.5"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                </span>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {savedImmunityKeys.length > 0 && (
+                        <div className="space-y-1">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#E3CB80] block">
+                            Imunidade (0 dano)
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {savedImmunityKeys.map((key) => {
+                              const meta = DAMAGE_TYPE_MAP[key];
+                              return (
+                                <span
+                                  key={key}
+                                  data-testid={`saved-defense-imunidade-${key}`}
+                                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#100F0D] border border-[#C4A657]/80 text-[11px] text-[#E8E1D2]"
+                                >
+                                  <span
+                                    className="w-2 h-2 rounded-full shrink-0"
+                                    style={{ backgroundColor: meta.color }}
+                                  />
+                                  <span className="font-medium">{meta.label}</span>
+                                  <span className="text-[10px] font-mono font-bold text-[#E3CB80]">
+                                    Imune
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveSavedDefense(key)}
+                                    aria-label={`Remover imunidade a ${meta.label}`}
+                                    className="text-[#989080] hover:text-[#843F3A] cursor-pointer ml-0.5"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                </span>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* CONDIÇÕES DE STATUS (D&D 5E OFICIAL) — Sincroniza Ícones sobre o Token no Mapa Tático */}
@@ -2334,6 +2500,136 @@ export const CharacterSheetDrawer: React.FC<CharacterSheetDrawerProps> = ({
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Modal: Selecionar Resistências & Imunidades a Dano (+) */}
+      {resistanceModalDraft && (
+        <div
+          className="fixed inset-0 z-50 bg-[#100F0D]/80 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Selecionar Resistências e Imunidades"
+          data-testid="sheet-resistances-modal"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setResistanceModalDraft(null);
+          }}
+        >
+          <div className="w-full max-w-lg bg-[#211E18] border border-[#C4A657]/70 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[86vh]">
+            <div className="bg-[#2C281F] border-b border-[#373126] px-4 py-3 flex items-center justify-between gap-2">
+              <div>
+                <h4 className="text-sm font-bold text-[#E3CB80] uppercase tracking-wider flex items-center gap-1.5">
+                  <Shield className="w-4 h-4 text-[#C4A657]" />
+                  Resistências &amp; Imunidades
+                </h4>
+                <p className="text-[11px] text-[#989080]">
+                  Escolha em cada tipo de dano se o personagem tem Resistência (½) ou Imunidade (0).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setResistanceModalDraft(null)}
+                className="text-[#989080] hover:text-[#E8E1D2] cursor-pointer"
+                aria-label="Fechar janela de resistências"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 overflow-y-auto space-y-1.5 rp-scroll">
+              {DAMAGE_TYPES.map((dt) => {
+                const current = resistanceModalDraft[dt.key] || 'normal';
+                return (
+                  <div
+                    key={dt.key}
+                    data-testid={`resistance-row-${dt.key}`}
+                    className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border transition-colors ${
+                      current === 'imunidade'
+                        ? 'bg-[#2C281F] border-[#C4A657]/80'
+                        : current === 'resistencia'
+                          ? 'bg-[#2C281F] border-[#547C55]/75'
+                          : 'bg-[#100F0D] border-[#373126]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: dt.color }}
+                      />
+                      <span className="text-xs font-semibold text-[#E8E1D2] truncate">
+                        {dt.label}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        data-testid={`resistance-opt-${dt.key}-normal`}
+                        onClick={() => handleSetDraftDefense(dt.key, 'normal')}
+                        className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                          current === 'normal'
+                            ? 'bg-[#373126] border-[#989080]/60 text-[#E8E1D2]'
+                            : 'bg-[#211E18] border-[#373126] text-[#989080] hover:text-[#E8E1D2]'
+                        }`}
+                      >
+                        Normal
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`resistance-opt-${dt.key}-resistencia`}
+                        onClick={() => handleSetDraftDefense(dt.key, 'resistencia')}
+                        className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                          current === 'resistencia'
+                            ? 'bg-[#547C55] border-[#547C55] text-[#E8E1D2]'
+                            : 'bg-[#211E18] border-[#373126] text-[#989080] hover:border-[#547C55] hover:text-[#E8E1D2]'
+                        }`}
+                      >
+                        Resistência (½)
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`resistance-opt-${dt.key}-imunidade`}
+                        onClick={() => handleSetDraftDefense(dt.key, 'imunidade')}
+                        className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                          current === 'imunidade'
+                            ? 'bg-[#C4A657] border-[#C4A657] text-[#100F0D]'
+                            : 'bg-[#211E18] border-[#373126] text-[#989080] hover:border-[#C4A657] hover:text-[#E3CB80]'
+                        }`}
+                      >
+                        Imunidade (0)
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="bg-[#2C281F] border-t border-[#373126] px-4 py-3 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setResistanceModalDraft({})}
+                className="px-2.5 py-1.5 rounded-lg bg-[#100F0D] border border-[#373126] hover:border-[#843F3A] text-[11px] font-semibold text-[#989080] hover:text-[#E8E1D2] cursor-pointer"
+              >
+                Limpar tudo
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setResistanceModalDraft(null)}
+                  className="px-3 py-1.5 rounded-lg bg-[#100F0D] border border-[#373126] text-xs font-semibold text-[#989080] hover:text-[#E8E1D2] cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  data-testid="sheet-resistances-confirm-btn"
+                  onClick={handleConfirmResistances}
+                  className="px-4 py-1.5 rounded-lg bg-[#C4A657] hover:bg-[#E3CB80] text-xs font-bold text-[#100F0D] cursor-pointer"
+                >
+                  Confirmar
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

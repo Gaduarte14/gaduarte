@@ -169,6 +169,7 @@ export interface CharacterSheet {
   visaoAlcanceQuadrados: number; // e.g. 6 squares (30ft)
   luzAlcanceQuadrados: number; // e.g. 4 squares (20ft torch)
   condicoes?: string[]; // Active D&D 5e status condition keys/labels synced with map token
+  resistenciasDano?: Partial<Record<DamageTypeKey, DamageDefenseType>>; // D&D 5e damage resistances (1/2) & immunities (0)
   ehMestreOculto?: boolean;
   ocupadoPorSessionId?: string | null; // Strict 1-player-per-sheet lock (sessionId of the player who selected this sheet)
   ocupadoPorNome?: string | null; // Display name of the player occupying this sheet
@@ -446,7 +447,9 @@ export type DamageTypeKey =
   | 'perfurante'
   | 'contundente';
 
-export type DamageMultiplier = 'normal' | 'resist' | 'vuln';
+export type DamageDefenseType = 'resistencia' | 'imunidade';
+
+export type DamageMultiplier = 'normal' | 'resist' | 'vuln' | 'immune';
 
 export interface ActiveDamageTargetLine {
   id: string;
