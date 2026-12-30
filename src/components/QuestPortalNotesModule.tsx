@@ -32,6 +32,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { getNextBestiaryTokenFallbackUrl } from '../utils/bestiaryClient.ts';
 import {
   applyLevelChangeToNoteSheet,
   buildNoteSheetFallbackVars,
@@ -1366,6 +1367,11 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                     <img
                       src={activeNoteSheet.tokenImagemUrl}
                       alt={`Token de ${activeNote.titulo}`}
+                      onError={(e) => {
+                        const img = e.currentTarget;
+                        const next = getNextBestiaryTokenFallbackUrl(img.src, activeNote.titulo);
+                        if (next && img.src !== next) img.src = next;
+                      }}
                       className="w-full h-full object-cover"
                     />
                   </div>
@@ -2415,6 +2421,11 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                         <img
                           src={note.ficha.tokenImagemUrl}
                           alt={`Token de ${note.titulo}`}
+                          onError={(e) => {
+                            const img = e.currentTarget;
+                            const next = getNextBestiaryTokenFallbackUrl(img.src, note.titulo);
+                            if (next && img.src !== next) img.src = next;
+                          }}
                           className="w-full h-full object-cover"
                         />
                       </div>

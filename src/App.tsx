@@ -58,6 +58,7 @@ import {
   type LiveTokenDragPacket,
   type AcceptedPacketMeta,
 } from './utils/liveTokenSync.ts';
+import { isTrustedBestiaryTokenUrl } from './utils/bestiaryClient.ts';
 import {
   DEFAULT_CAMPAIGN_COVER_URL,
   INITIAL_CAMPAIGN_STATE,
@@ -4425,12 +4426,9 @@ export default function App() {
             )}`;
             const footprint = Math.max(1, Math.min(4, sheetData.tokenTamanhoQuadrados || 1));
             const isBestiaryMonster = Boolean(sheetData.origemBestiario);
-            const resolvedImageUrl =
-              sheetData.tokenImagemUrl &&
-              (sheetData.tokenImagemUrl.startsWith('/api/bestiary/token?') ||
-                sheetData.tokenImagemUrl.startsWith('data:image/'))
-                ? sheetData.tokenImagemUrl
-                : svgAvatar;
+            const resolvedImageUrl = isTrustedBestiaryTokenUrl(sheetData.tokenImagemUrl)
+              ? sheetData.tokenImagemUrl!
+              : svgAvatar;
             const existingNoteTokens = activeScene.tokens.filter((t) => Boolean(t.notaId)).length;
             const centerX = 10 + (existingNoteTokens % 4);
             const centerY = 7 + Math.floor(existingNoteTokens / 4);

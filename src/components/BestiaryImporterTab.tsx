@@ -33,21 +33,12 @@ import {
 } from '../utils/fiveEToolsBestiary.ts';
 import type { QuestPortalFolder } from '../utils/questPortalNotesEngine.ts';
 import { DAMAGE_TYPE_MAP } from '../utils/damageTargeting.ts';
+import {
+  fetchBestiaryMonsterDetail,
+  getNextBestiaryTokenFallbackUrl,
+  searchBestiaryMonsters,
+} from '../utils/bestiaryClient.ts';
 import type { DamageTypeKey } from '../types/vtt.ts';
-
-interface BestiarySearchResponse {
-  edition?: BestiaryEditionFilter;
-  countsByEdition?: Record<BestiaryEditionFilter, number>;
-  totalCatalog: number;
-  totalMatches: number;
-  loadedBooks: number;
-  totalBooks: number;
-  sources: string[];
-  types: Array<{ key: string; label: string }>;
-  offset: number;
-  limit: number;
-  items: BestiarySummary[];
-}
 
 export interface BestiaryImportConfirmPayload {
   monster: BestiaryMonsterDetail;
@@ -151,31 +142,25 @@ export const BestiaryImporterTab: React.FC<BestiaryImporterTabProps> = ({
     return () => window.clearTimeout(t);
   }, [query]);
 
-  // Busca monstros na API backend
+  // Busca monstros via API backend com fallback automático direto (funciona também em deploy estático online)
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setError('');
 
-    const params = new URLSearchParams({
-      limit: '40',
-      offset: '0',
-      edition: editionFilter,
-    });
-    if (debouncedQuery) params.set('q', debouncedQuery);
-    if (sourceFilter !== 'ALL') params.set('source', sourceFilter);
-    if (typeFilter !== 'all') params.set('type', typeFilter);
-    if (crFilter !== 'all') params.set('cr', crFilter);
-    if (onlySpells) params.set('spells', '1');
-
-    fetch(`/api/bestiary/search?${params.toString()}`, { signal: controller.signal })
-      .then(async (res) => {
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw new Error(body.error || 'Falha ao carregar o Bestiário 5e.tools.');
-        }
-        return (await res.json()) as BestiarySearchResponse;
-      })
+    searchBestiaryMonsters(
+      {
+        limit: 40,
+        offset: 0,
+        edition: editionFilter,
+        q: debouncedQuery,
+        source: sourceFilter,
+        type: typeFilter,
+        cr: crFilter,
+        spells: onlySpells,
+      },
+      { signal: controller.signal }
+    )
       .then((data) => {
         setItems(data.items || []);
         setTotalCatalog(data.totalCatalog || 0);
@@ -202,22 +187,17 @@ export const BestiaryImporterTab: React.FC<BestiaryImporterTabProps> = ({
     if (loadingMore || items.length >= totalMatches) return;
     setLoadingMore(true);
     try {
-      const params = new URLSearchParams({
-        limit: '40',
-        offset: String(items.length),
+      const data = await searchBestiaryMonsters({
+        limit: 40,
+        offset: items.length,
         edition: editionFilter,
+        q: debouncedQuery,
+        source: sourceFilter,
+        type: typeFilter,
+        cr: crFilter,
+        spells: onlySpells,
       });
-      if (debouncedQuery) params.set('q', debouncedQuery);
-      if (sourceFilter !== 'ALL') params.set('source', sourceFilter);
-      if (typeFilter !== 'all') params.set('type', typeFilter);
-      if (crFilter !== 'all') params.set('cr', crFilter);
-      if (onlySpells) params.set('spells', '1');
-
-      const res = await fetch(`/api/bestiary/search?${params.toString()}`);
-      if (res.ok) {
-        const data = (await res.json()) as BestiarySearchResponse;
-        setItems((prev) => [...prev, ...(data.items || [])]);
-      }
+      setItems((prev) => [...prev, ...(data.items || [])]);
     } finally {
       setLoadingMore(false);
     }
@@ -237,16 +217,7 @@ export const BestiaryImporterTab: React.FC<BestiaryImporterTabProps> = ({
     setTargetFolderId(existingBestiaryFolder ? existingBestiaryFolder.id : '__bestiario__');
 
     try {
-      const params = new URLSearchParams({
-        name: summary.name,
-        source: summary.source,
-      });
-      const res = await fetch(`/api/bestiary/monster?${params.toString()}`);
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.error || 'Não foi possível carregar os detalhes deste monstro.');
-      }
-      const detail = (await res.json()) as BestiaryMonsterDetail;
+      const detail = await fetchBestiaryMonsterDetail(summary.name, summary.source);
       setSelectedDetail(detail);
     } catch (err) {
       setDetailError((err as Error).message || 'Erro ao carregar detalhes do monstro.');
@@ -529,6 +500,11 @@ export const BestiaryImporterTab: React.FC<BestiaryImporterTabProps> = ({
                     src={m.tokenUrl}
                     alt={`Token de ${m.name}`}
                     loading="lazy"
+                    onError={(e) => {
+                      const img = e.currentTarget;
+                      const next = getNextBestiaryTokenFallbackUrl(img.src, m.name, m.source);
+                      if (next && img.src !== next) img.src = next;
+                    }}
                     className="w-full h-full object-cover"
                   />
                 </div>
@@ -620,6 +596,15 @@ export const BestiaryImporterTab: React.FC<BestiaryImporterTabProps> = ({
                     <img
                       src={selectedSummary.tokenUrl}
                       alt={`Token de ${selectedSummary.name}`}
+                      onError={(e) => {
+                        const img = e.currentTarget;
+                        const next = getNextBestiaryTokenFallbackUrl(
+                          img.src,
+                          selectedSummary.name,
+                          selectedSummary.source
+                        );
+                        if (next && img.src !== next) img.src = next;
+                      }}
                       className="w-full h-full object-cover"
                     />
                   </div>

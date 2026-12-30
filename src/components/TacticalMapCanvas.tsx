@@ -22,6 +22,7 @@ import type {
 } from '../types/vtt.ts';
 import { TargetEffectsOverlay } from './TargetEffectsOverlay.tsx';
 import { shouldShowTokenCombatStats } from '../utils/fiveEToolsBestiary.ts';
+import { getNextBestiaryTokenFallbackUrl } from '../utils/bestiaryClient.ts';
 import {
   buildSmoothFalloffGradientStops,
   computeDynamicTokenVisionCircles,
@@ -3810,6 +3811,11 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
                 src={token.imagemUrl}
                 alt={token.nome}
                 draggable={false}
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  const next = getNextBestiaryTokenFallbackUrl(img.src, token.nome);
+                  if (next && img.src !== next) img.src = next;
+                }}
                 className="w-full h-full rounded-full object-cover border-2 shadow-lg pointer-events-none"
                 style={{ borderColor: token.cor || '#C4A657' }}
               />
