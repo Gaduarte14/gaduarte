@@ -120,8 +120,9 @@ export const DamageTargetPanel: React.FC<DamageTargetPanelProps> = ({
 
       <form
         onSubmit={handleSubmit}
-        className="p-3 space-y-2.5 max-h-[min(420px,calc(100vh-110px))] overflow-y-auto rp-scroll"
+        className="flex flex-col max-h-[min(460px,calc(100vh-90px))]"
       >
+        <div className="p-3 space-y-2.5 overflow-y-auto rp-scroll flex-1 min-h-0">
         {/* Attacker -> Target selectors */}
         <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-1.5">
           <label className="block space-y-0.5">
@@ -343,33 +344,37 @@ export const DamageTargetPanel: React.FC<DamageTargetPanelProps> = ({
           )}
         </div>
 
-        {error && (
-          <div
-            role="alert"
-            className="flex items-center gap-1.5 text-[11px] text-[#E8E1D2] bg-[#843F3A]/30 border border-[#843F3A] rounded-xl px-2.5 py-1.5 font-medium"
-          >
-            <AlertCircle className="w-3.5 h-3.5 text-[#E8E1D2] shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
+        </div>
 
-        {/* Footer actions */}
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#373126]">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-3 py-1 rounded-xl bg-[#2C281F] hover:bg-[#373126] border border-[#373126] text-[11px] font-semibold text-[#E8E1D2] transition-colors cursor-pointer"
-          >
-            Cancelar (ESC)
-          </button>
-          <button
-            type="submit"
-            data-testid="damage-apply-btn"
-            disabled={selectedTypes.length === 0}
-            className="px-3.5 py-1 rounded-xl bg-[#843F3A] hover:bg-[#9B4B45] disabled:opacity-45 disabled:cursor-not-allowed border border-[#C4A657]/40 text-[11px] font-bold text-[#E8E1D2] transition-colors cursor-pointer"
-          >
-            Aplicar Dano{targetToken ? ` em ${targetToken.nome}` : ''}
-          </button>
+        <div className="px-3 pb-3 pt-2 border-t border-[#373126] bg-[#211E18]/95 space-y-2 shrink-0">
+          {error && (
+            <div
+              role="alert"
+              className="flex items-center gap-1.5 text-[11px] text-[#E8E1D2] bg-[#843F3A]/30 border border-[#843F3A] rounded-xl px-2.5 py-1.5 font-medium"
+            >
+              <AlertCircle className="w-3.5 h-3.5 text-[#E8E1D2] shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {/* Footer actions */}
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3 py-1 rounded-xl bg-[#2C281F] hover:bg-[#373126] border border-[#373126] text-[11px] font-semibold text-[#E8E1D2] transition-colors cursor-pointer"
+            >
+              Cancelar (ESC)
+            </button>
+            <button
+              type="submit"
+              data-testid="damage-apply-btn"
+              disabled={selectedTypes.length === 0}
+              className="px-3.5 py-1 rounded-xl bg-[#843F3A] hover:bg-[#9B4B45] disabled:opacity-45 disabled:cursor-not-allowed border border-[#C4A657]/40 text-[11px] font-bold text-[#E8E1D2] transition-colors cursor-pointer"
+            >
+              Aplicar Dano{targetToken ? ` em ${targetToken.nome}` : ''}
+            </button>
+          </div>
         </div>
       </form>
     </div>

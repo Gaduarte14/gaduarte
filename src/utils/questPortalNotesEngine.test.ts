@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  applyDamageToNoteSheet,
+  applyLevelChangeToNoteSheet,
+  buildNoteSheetFallbackVars,
   buildPrivateOwnerKey,
+  createDefaultNoteSheetData,
   createDefaultQuestPortalFolders,
   createDefaultQuestPortalNotes,
   createPrivateFolder,
@@ -11,6 +15,7 @@ import {
   evaluateSafeMathExpression,
   filterPrivateFoldersByCreator,
   filterPrivateNotesByCreator,
+  getNoteSheetData,
   movePrivateNoteToFolder,
   parseDiscordMarkdownBlocks,
   resolveDiceExpressionWithVariables,
@@ -180,4 +185,57 @@ test('pastas e notas são estritamente privadas por criador (criadorId) sem vaza
   assert.equal(afterDelete.folders.length, 1);
   assert.equal(afterDelete.notes[0].pastaId, null);
 });
+
+test('ficha integrada nas notas calcula bônus de proficiência por nível D&D 5e e aplica dano com resistências/imunidades e PV temporário', () => {
+  const base = createDefaultNoteSheetData({
+    nivel: 4,
+    pvAtual: 30,
+    pvMaximo: 30,
+    pvTemporario: 4,
+    classeArmadura: 15,
+    resistenciasDano: {
+      fogo: 'resistencia',
+      veneno: 'imunidade',
+    },
+  });
+
+  assert.equal(base.bonusProficiencia, 2);
+  const lvl9 = applyLevelChangeToNoteSheet(base, 9);
+  assert.equal(lvl9.nivel, 9);
+  assert.equal(lvl9.bonusProficiencia, 4);
+  assert.equal(applyLevelChangeToNoteSheet(lvl9, 25).nivel, 20);
+  assert.equal(applyLevelChangeToNoteSheet(lvl9, 25).bonusProficiencia, 6);
+
+  // Dano: Fogo 10 (resistido -> 5), Veneno 12 (imune -> 0), Cortante 6 (normal -> 6) => total 11
+  // PV temp 4 absorve 4, sobra 7 que reduz PV atual de 30 -> 23
+  const dmgResult = applyDamageToNoteSheet(lvl9, 'Aelar', [
+    { type: 'fogo', raw: '10' },
+    { type: 'veneno', raw: '12' },
+    { type: 'cortante', raw: '6' },
+  ]);
+
+  assert.equal(dmgResult.error, undefined);
+  assert.equal(dmgResult.breakdown.totalRaw, 28);
+  assert.equal(dmgResult.breakdown.totalFinal, 11);
+  assert.equal(dmgResult.report?.absorvido, 4);
+  assert.equal(dmgResult.updatedSheet.pvTemporario, 0);
+  assert.equal(dmgResult.updatedSheet.pvAtual, 23);
+
+  // Variáveis de fallback da ficha ficam disponíveis quando não redefinidas no Markdown
+  const plainNote: QuestPortalNote = {
+    id: 'nota-sem-vars',
+    titulo: 'Rascunho',
+    atualizadoEm: 1,
+    conteudo: 'Nível {lvl}, Proficiência {+prof}, CA {ca}, PV {pv}/{pv_max}',
+    ficha: dmgResult.updatedSheet,
+  };
+  const sanitized = getNoteSheetData(plainNote);
+  const vars = evaluateAllNoteVariables([plainNote], buildNoteSheetFallbackVars(sanitized));
+  assert.equal(vars.get('lvl')?.valor, 9);
+  assert.equal(vars.get('prof')?.valor, 4);
+  assert.equal(vars.get('ca')?.valor, 15);
+  assert.equal(vars.get('pv')?.valor, 23);
+  assert.equal(evaluateInlineFormula('+prof', vars).textoFormatado, '+4');
+});
+
 

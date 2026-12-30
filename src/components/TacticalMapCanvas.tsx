@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type {
   ActiveDamageTargetLine,
+  ActiveHealTargetLine,
   CharacterSheet,
   ExploredFogCircle,
   FogPolygon,
@@ -19,7 +20,8 @@ import type {
   MapToken,
   MapWallSegment,
 } from '../types/vtt.ts';
-import { resolveTargetLineEndpoints } from '../utils/damageTargeting.ts';
+import { TargetEffectsOverlay } from './TargetEffectsOverlay.tsx';
+import { shouldShowTokenCombatStats } from '../utils/fiveEToolsBestiary.ts';
 import {
   buildSmoothFalloffGradientStops,
   computeDynamicTokenVisionCircles,
@@ -121,6 +123,7 @@ interface TacticalMapCanvasProps {
   activeTurnTokenId?: string | null;
   activeTurnFichaId?: string | null;
   activeTargetLines?: ActiveDamageTargetLine[];
+  activeHealLines?: ActiveHealTargetLine[];
   onHoverToken?: (tokenId: string | null) => void;
   onSelectToken: (tokenId: string | null) => void;
   onMoveToken: (
@@ -185,6 +188,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
   activeTurnTokenId,
   activeTurnFichaId,
   activeTargetLines = [],
+  activeHealLines = [],
   onHoverToken,
   onSelectToken,
   onMoveToken,
@@ -3091,124 +3095,16 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
           )}
         </svg>
 
-        {/* Animated Targeted Damage Dotted Lines Layer (visible to all players) */}
-        <svg
-          data-testid="damage-target-lines-svg"
-          viewBox={`0 0 ${mapWidthPx} ${mapHeightPx}`}
-          className="absolute inset-0 w-full h-full pointer-events-none z-[35]"
-        >
-          {activeTargetLines.map((line) => {
-            if (line.sceneId !== scene.id) return null;
-            const endpoints = resolveTargetLineEndpoints(
-              scene.tokens,
-              line.attackerTokenId,
-              line.targetTokenId,
-              gridSize
-            );
-            if (!endpoints) return null;
-            const { x1, y1, x2, y2 } = endpoints;
-            const maskId = `target-line-mask-${line.id.replace(/[^a-zA-Z0-9_-]/g, '')}`;
-            const lineColor = line.color || '#C43E37';
-            const targetTok = scene.tokens.find((t) => t.id === line.targetTokenId);
-            const targetRadius =
-              Math.max(targetTok?.larguraQuadrados || 1, targetTok?.alturaQuadrados || 1) *
-              gridSize *
-              0.52;
-
-            return (
-              <g key={line.id} data-testid={`damage-target-line-${line.id}`}>
-                <defs>
-                  <mask
-                    id={maskId}
-                    maskUnits="userSpaceOnUse"
-                    x={0}
-                    y={0}
-                    width={mapWidthPx}
-                    height={mapHeightPx}
-                  >
-                    <line
-                      x1={x1}
-                      y1={y1}
-                      x2={x2}
-                      y2={y2}
-                      pathLength={100}
-                      stroke="white"
-                      strokeWidth={24}
-                      strokeLinecap="round"
-                      strokeDasharray="100 100"
-                      className="target-line-mask-reveal"
-                    />
-                  </mask>
-                </defs>
-
-                {/* Marching dotted line revealed from attacker -> target, fades out, pauses, repeats */}
-                <g mask={`url(#${maskId})`}>
-                  <line
-                    x1={x1}
-                    y1={y1}
-                    x2={x2}
-                    y2={y2}
-                    stroke="#100F0D"
-                    strokeWidth={8}
-                    strokeOpacity={0.75}
-                    strokeLinecap="round"
-                    strokeDasharray="2 13"
-                    className="target-line-dots-march"
-                  />
-                  <line
-                    x1={x1}
-                    y1={y1}
-                    x2={x2}
-                    y2={y2}
-                    stroke="#E3CB80"
-                    strokeWidth={4.5}
-                    strokeLinecap="round"
-                    strokeDasharray="2 13"
-                    className="target-line-dots-march"
-                  />
-                  <line
-                    x1={x1}
-                    y1={y1}
-                    x2={x2}
-                    y2={y2}
-                    stroke={lineColor}
-                    strokeWidth={3}
-                    strokeOpacity={0.9}
-                    strokeLinecap="round"
-                    strokeDasharray="7 8"
-                    className="target-line-dots-march"
-                  />
-                </g>
-
-                {/* Traveling bright crimson/gold spearhead dot at the leading tip */}
-                <line
-                  x1={x1}
-                  y1={y1}
-                  x2={x2}
-                  y2={y2}
-                  pathLength={100}
-                  stroke="#E3CB80"
-                  strokeWidth={11}
-                  strokeLinecap="round"
-                  strokeDasharray="0.01 100"
-                  className="target-line-dot-travel"
-                />
-
-                {/* Pulsing ring around target token when the traveling line arrives */}
-                <circle
-                  cx={x2}
-                  cy={y2}
-                  r={targetRadius}
-                  fill="none"
-                  stroke={lineColor}
-                  strokeWidth={3.5}
-                  strokeDasharray="7 5"
-                  className="target-line-ring-pulse"
-                />
-              </g>
-            );
-          })}
-        </svg>
+        {/* Animated Targeted Damage ("T") & Healing ("R") Lines + Swirling Aura Layer */}
+        <TargetEffectsOverlay
+          sceneId={scene.id}
+          tokens={scene.tokens}
+          gridSize={gridSize}
+          mapWidthPx={mapWidthPx}
+          mapHeightPx={mapHeightPx}
+          activeDamageLines={activeTargetLines}
+          activeHealLines={activeHealLines}
+        />
 
         {/* Dynamic Fog of War & Owlbear-Style Manual Area Fog Canvas Layer */}
         <canvas
@@ -3700,6 +3596,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
             hpCur !== undefined && hpMax
               ? Math.max(0, Math.min(100, Math.round((hpCur / hpMax) * 100)))
               : null;
+          const showCombatStats = shouldShowTokenCombatStats(token, userRole);
 
           // Special rendering for 100% invisible placed Light Source tokens (`ehFonteDeLuz: true`)
           if (token.ehFonteDeLuz) {
@@ -3943,9 +3840,12 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
                 </div>
               )}
 
-              {/* HP Bar & AC Badge Above Token */}
-              {hpPercent !== null && (
-                <div className="absolute -top-6 left-1/2 -translate-x-1/2 w-16 flex flex-col items-center pointer-events-none">
+              {/* HP Bar & AC Badge Above Token (oculto para jogadores se ocultarStatusParaJogadores estiver ativo) */}
+              {hpPercent !== null && showCombatStats && (
+                <div
+                  data-testid={`token-hp-ac-badge-${token.id}`}
+                  className="absolute -top-6 left-1/2 -translate-x-1/2 w-16 flex flex-col items-center pointer-events-none"
+                >
                   <div className="w-full h-2 bg-[#100F0D]/95 rounded-full overflow-hidden border border-[#373126]">
                     <div
                       className={`h-full ${
@@ -3958,7 +3858,17 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
                       style={{ width: `${hpPercent}%` }}
                     />
                   </div>
-                  <span className="text-[9px] font-mono font-bold text-[#E8E1D2] bg-[#100F0D]/90 border border-[#373126]/80 px-1 rounded mt-0.5 tabular-nums whitespace-nowrap">
+                  <span
+                    className="text-[9px] font-mono font-bold text-[#E8E1D2] bg-[#100F0D]/90 border border-[#373126]/80 px-1 rounded mt-0.5 tabular-nums whitespace-nowrap inline-flex items-center gap-0.5"
+                    title={
+                      userRole === 'mestre' && token.ocultarStatusParaJogadores
+                        ? 'PV e CA visíveis apenas para o Mestre (ocultos para jogadores)'
+                        : undefined
+                    }
+                  >
+                    {userRole === 'mestre' && token.ocultarStatusParaJogadores && (
+                      <EyeOff className="w-2.5 h-2.5 text-[#E3CB80] shrink-0" />
+                    )}
                     {hpCur}/{hpMax}
                     {hpTemp > 0 ? `+${hpTemp}` : ''} {acVal ? `· CA ${acVal}` : ''}
                   </span>

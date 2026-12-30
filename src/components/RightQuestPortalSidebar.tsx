@@ -40,9 +40,15 @@ import {
   interpolateSheetVariables,
 } from '../utils/dndRules.ts';
 import { rollInput, type ParsedRollGroup, type RollMode } from '../utils/engine.ts';
-import type { DamageHistoryEntry } from '../utils/dano.ts';
-import { buildPrivateOwnerKey } from '../utils/questPortalNotesEngine.ts';
+import type { DamageHistoryEntry, EffectApplicationReport } from '../utils/dano.ts';
+import type { MultiDamageBreakdownResult } from '../utils/damageTargeting.ts';
+import {
+  buildPrivateOwnerKey,
+  type NoteSheetData,
+  type QuestPortalNote,
+} from '../utils/questPortalNotesEngine.ts';
 import { getVisibleSheetsForTabletopPlayer } from '../utils/roomAccessEngine.ts';
+import { shouldShowTokenCombatStats } from '../utils/fiveEToolsBestiary.ts';
 import { QuestPortalNotesModule } from './QuestPortalNotesModule.tsx';
 
 interface RightQuestPortalSidebarProps {
@@ -80,6 +86,16 @@ interface RightQuestPortalSidebarProps {
   onChangeTrackVolume: (trackId: string, volume: number) => void;
   onToggleTrackLoop: (trackId: string) => void;
   onDeleteTrack: (trackId: string) => void;
+  onSyncNoteToToken?: (tokenId: string, patch: Partial<MapToken>) => void;
+  onCreateTokenFromNote?: (note: QuestPortalNote, sheetData: NoteSheetData) => string | void;
+  onApplyNoteDamageLog?: (params: {
+    noteId: string;
+    noteTitle: string;
+    tokenId?: string | null;
+    breakdown: MultiDamageBreakdownResult;
+    report: EffectApplicationReport;
+    sheetData: NoteSheetData;
+  }) => void;
   onCloseSidebar: () => void;
 }
 
@@ -134,6 +150,9 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
   onChangeTrackVolume,
   onToggleTrackLoop,
   onDeleteTrack,
+  onSyncNoteToToken,
+  onCreateTokenFromNote,
+  onApplyNoteDamageLog,
   onCloseSidebar,
 }) => {
   // Rollem Dice Chat States (Section 5 & 6)
@@ -668,11 +687,15 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
             >
               <Crosshair className="w-3 h-3 text-[#843F3A] shrink-0" />
               <span>
-                Selecione um token no mapa e pressione{' '}
+                Selecione um token:{' '}
                 <kbd className="px-1.5 py-0.5 rounded bg-[#100F0D] border border-[#373126] font-mono font-bold text-[#E3CB80]">
                   T
                 </kbd>{' '}
-                para aplicar dano.
+                dano ·{' '}
+                <kbd className="px-1.5 py-0.5 rounded bg-[#100F0D] border border-[#547C55]/70 font-mono font-bold text-[#9AE6A0]">
+                  R
+                </kbd>{' '}
+                cura.
               </span>
             </p>
           </div>
@@ -781,12 +804,26 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
                           )}
                         </div>
                         <div className="flex items-center gap-2 text-[11px] text-[#989080] font-mono mt-0.5">
-                          <span className="flex items-center gap-0.5 text-[#547C55] font-semibold">
-                            <Heart className="w-3 h-3" /> {part.pvAtual}/{part.pvMaximo}
-                          </span>
-                          <span className="flex items-center gap-0.5 text-[#E3CB80]">
-                            <Shield className="w-3 h-3" /> CA {part.ca}
-                          </span>
+                          {(() => {
+                            const linkedTok = part.tokenId
+                              ? tokensOnMap.find((t) => t.id === part.tokenId)
+                              : undefined;
+                            const showPartStats = shouldShowTokenCombatStats(
+                              linkedTok || { ocultarStatusParaJogadores: !part.ehJogador },
+                              userRole
+                            );
+                            if (!showPartStats) return null;
+                            return (
+                              <>
+                                <span className="flex items-center gap-0.5 text-[#547C55] font-semibold">
+                                  <Heart className="w-3 h-3" /> {part.pvAtual}/{part.pvMaximo}
+                                </span>
+                                <span className="flex items-center gap-0.5 text-[#E3CB80]">
+                                  <Shield className="w-3 h-3" /> CA {part.ca}
+                                </span>
+                              </>
+                            );
+                          })()}
                           {part.dadoRolado > 0 && (
                             <span className="text-[#989080]">
                               (d20:{part.dadoRolado}
@@ -1210,6 +1247,11 @@ export const RightQuestPortalSidebar: React.FC<RightQuestPortalSidebarProps> = (
             nomePersonagem={activeSheet?.nomePersonagem || 'Personagem'}
             classePersonagem={activeSheet?.classeNivel || 'Aventureiro'}
             nivelPersonagem={activeSheet?.nivel || 5}
+            tokensOnMap={tokensOnMap}
+            sessionId={sessionId}
+            onSyncNoteToToken={onSyncNoteToToken}
+            onCreateTokenFromNote={onCreateTokenFromNote}
+            onApplyNoteDamageLog={onApplyNoteDamageLog}
             onRoll={(expressaoResolvida) => {
               executeRollText(expressaoResolvida);
             }}

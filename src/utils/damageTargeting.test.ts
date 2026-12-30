@@ -11,6 +11,7 @@ import {
   removeActiveTargetLines,
   resolveEffectiveDamageMultiplier,
   resolveInitialAttackerAndTarget,
+  resolveTargetDefenses,
   resolveTargetLineEndpoints,
   sanitizeDamageDefenses,
   shouldShowBloodOverlayForViewer,
@@ -407,4 +408,71 @@ describe('damageTargeting', () => {
     assert.equal(immuneOnly.totalRaw, 20);
     assert.equal(immuneOnly.totalFinal, 0);
   });
+
+  it('resolves defenses from Note-linked tokens and gates blood overlay for Note token owners', () => {
+    const defenses = resolveTargetDefenses(
+      { resistenciasDano: { fogo: 'resistencia', veneno: 'imunidade' } },
+      null
+    );
+    assert.deepEqual(defenses, { fogo: 'resistencia', veneno: 'imunidade' });
+
+    // CharacterSheet defense overrides token defense if both exist for same key
+    const merged = resolveTargetDefenses(
+      { resistenciasDano: { fogo: 'resistencia', frio: 'imunidade' } },
+      { resistenciasDano: { fogo: 'imunidade' } }
+    );
+    assert.deepEqual(merged, { fogo: 'imunidade', frio: 'imunidade' });
+
+    const noteToken = {
+      id: 'tok-note-1',
+      nome: 'Aelar (Nota)',
+      notaId: 'nota-1',
+      notaOwnerSessionId: 'sess-p1',
+    };
+    const noteAlert = {
+      targetTokenId: 'tok-note-1',
+      targetName: 'Aelar (Nota)',
+      totalDamage: 8,
+    };
+
+    // Owner player sees blood on their Note-linked token
+    assert.equal(
+      shouldShowBloodOverlayForViewer({
+        alert: noteAlert,
+        targetToken: noteToken,
+        targetSheet: null,
+        viewerSessionId: 'sess-p1',
+        viewerRole: 'jogador',
+        onlinePlayerCount: 2,
+      }),
+      true
+    );
+
+    // GM does NOT see blood when another online player owns the Note-linked token
+    assert.equal(
+      shouldShowBloodOverlayForViewer({
+        alert: noteAlert,
+        targetToken: noteToken,
+        targetSheet: null,
+        viewerSessionId: 'sess-gm',
+        viewerRole: 'mestre',
+        onlinePlayerCount: 2,
+      }),
+      false
+    );
+
+    // Solo GM testing their own Note-linked token sees blood
+    assert.equal(
+      shouldShowBloodOverlayForViewer({
+        alert: noteAlert,
+        targetToken: noteToken,
+        targetSheet: null,
+        viewerSessionId: 'sess-gm',
+        viewerRole: 'mestre',
+        onlinePlayerCount: 1,
+      }),
+      true
+    );
+  });
 });
+

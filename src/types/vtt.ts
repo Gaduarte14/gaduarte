@@ -254,9 +254,13 @@ export interface MapToken {
   cor: string;
   imagemUrl: string;
   fichaId?: string; // Links token directly to a CharacterSheet for automatic HP, AC, Initiative, Vision
+  notaId?: string; // Links token directly to a Bloco de Notas sheet for two-way HP, AC, Conditions, and Resistances
+  notaOwnerSessionId?: string; // Session ID of the player/GM who owns the linked Note
   pvAtual?: number;
   pvMaximo?: number;
+  pvTemporario?: number;
   ca?: number;
+  resistenciasDano?: Partial<Record<DamageTypeKey, DamageDefenseType>>; // Synced from linked Note or CharacterSheet
   visaoQuadrados: number; // Token darkvision / sight radius in grid squares
   luzQuadrados: number; // Token light source radius (e.g., Torch = 4 squares / 20ft)
   luzCor: string;
@@ -264,6 +268,7 @@ export interface MapToken {
   ehFonteDeLuz?: boolean; // True when placed via the [Luz] map tool (100% invisible token emitting light)
   memoriaExplorada?: ExploredFogCircle[]; // Explored fog-of-war trail remembered for this token
   ocultoParaJogadores: boolean;
+  ocultarStatusParaJogadores?: boolean; // Hides HP bar, HP numbers, and AC from players while keeping token visible (GM still sees)
   bloqueado: boolean;
   condicoes: string[]; // e.g. ['Envenenado', 'Concentrando']
   notaTexto?: string;
@@ -474,6 +479,30 @@ export interface BloodDamageAlertEvent {
   ts: number;
 }
 
+export interface ActiveHealTargetLine {
+  id: string;
+  sceneId: string;
+  healerTokenId: string | null;
+  targetTokenId: string;
+  ownerSessionId: string;
+  ownerName: string;
+  createdAt: number;
+}
+
+export interface HealScreenAlertEvent {
+  id: string;
+  roomCode: string;
+  sceneId: string;
+  targetTokenId: string;
+  targetFichaId?: string;
+  targetName: string;
+  healedAmount: number;
+  rawHeal: number;
+  overflowAmount: number;
+  formulaSummary: string;
+  ts: number;
+}
+
 export interface CampaignState {
   id: string;
   nomeCampanha: string;
@@ -495,4 +524,6 @@ export interface CampaignState {
   jogadoresConectados: ConnectedPlayer[];
   linhasAlvoAtivas?: ActiveDamageTargetLine[];
   ultimoAlertaSangue?: BloodDamageAlertEvent | null;
+  linhasCuraAtivas?: ActiveHealTargetLine[];
+  ultimoAlertaCura?: HealScreenAlertEvent | null;
 }

@@ -5,7 +5,9 @@ import {
   BookOpen,
   Calculator,
   Check,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Code,
   Columns,
   Dices,
@@ -14,18 +16,27 @@ import {
   FileText,
   Folder,
   FolderPlus,
+  Heart,
   HelpCircle,
+  Link2,
   Lock,
+  MapPin,
   Minus,
   Plus,
   RotateCcw,
+  Shield,
+  ShieldAlert,
   Sparkles,
+  Swords,
   Table,
   Trash2,
   X,
 } from 'lucide-react';
 import {
+  applyLevelChangeToNoteSheet,
+  buildNoteSheetFallbackVars,
   buildPrivateOwnerKey,
+  createDefaultNoteSheetData,
   createDefaultQuestPortalFolders,
   createDefaultQuestPortalNotes,
   createPrivateFolder,
@@ -35,6 +46,7 @@ import {
   filterPrivateFoldersByCreator,
   filterPrivateNotesByCreator,
   formatCalculatedNumber,
+  getNoteSheetData,
   movePrivateNoteToFolder,
   parseDiscordMarkdownBlocks,
   resolveDiceExpressionWithVariables,
@@ -42,10 +54,26 @@ import {
   type EvaluatedVariable,
   type InlineNode,
   type MarkdownBlock,
+  type NoteSheetData,
   type OnQuestPortalRollCallback,
   type QuestPortalFolder,
   type QuestPortalNote,
 } from '../utils/questPortalNotesEngine.ts';
+import type { MapToken } from '../types/vtt.ts';
+import { sanitizeDamageDefenses, type MultiDamageBreakdownResult } from '../utils/damageTargeting.ts';
+import type { EffectApplicationReport } from '../utils/dano.ts';
+import {
+  NoteCombatStrip,
+  NoteDamageModal,
+  NoteFeaturesTab,
+  NoteResistancesModal,
+  NoteSpellsInventoryTab,
+} from './NoteSheetPanels.tsx';
+import {
+  BestiaryImporterTab,
+  type BestiaryImportConfirmPayload,
+} from './BestiaryImporterTab.tsx';
+import { convertBestiaryMonsterToNote } from '../utils/fiveEToolsBestiary.ts';
 
 import {
   auth,
@@ -88,11 +116,64 @@ export interface QuestPortalNotesModuleProps {
   compactSidebarMode?: boolean;
   /** Se verdadeiro, exibe botão de fechar no cabeçalho */
   onClose?: () => void;
+  /** Tokens atualmente na cena ativa para vinculação bidirecional (PV, CA, Resistências, Condições e Dano com tecla T) */
+  tokensOnMap?: MapToken[];
+  /** Sessão atual do jogador/mestre para marcar propriedade do token criado/vinculado à nota */
+  sessionId?: string;
+  /** Sincroniza dados da ficha da nota para o token vinculado no mapa */
+  onSyncNoteToToken?: (tokenId: string, patch: Partial<MapToken>) => void;
+  /** Cria um novo token no mapa vinculado a esta nota e retorna seu ID */
+  onCreateTokenFromNote?: (note: QuestPortalNote, sheetData: NoteSheetData) => string | void;
+  /** Registra no chat de combate e dispara alerta de sangue quando dano é aplicado direto na nota */
+  onApplyNoteDamageLog?: (params: {
+    noteId: string;
+    noteTitle: string;
+    tokenId?: string | null;
+    breakdown: MultiDamageBreakdownResult;
+    report: EffectApplicationReport;
+    sheetData: NoteSheetData;
+  }) => void;
 }
 
 // Cache em memória por dono para resposta instantânea a 60fps enquanto o Firestore sincroniza via onSnapshot
 const memoryNotesCache = new Map<string, QuestPortalNote[]>();
 const memoryFoldersCache = new Map<string, QuestPortalFolder[]>();
+
+/**
+ * Atualiza imediatamente o PV/Temp PV de qualquer nota em cache vinculada a um token atingido no mapa
+ * (mesmo quando a aba "Notas" está fechada).
+ */
+export function syncTokenHpIntoMemoryNotesCache(
+  tokenId: string,
+  notaId: string | undefined,
+  pvAtual: number,
+  pvTemporario: number
+) {
+  for (const [ownerKey, list] of memoryNotesCache.entries()) {
+    let changed = false;
+    const nextList = list.map((n) => {
+      if (n.linkedTokenId === tokenId || (notaId && n.id === notaId)) {
+        const currentSheet = getNoteSheetData(n);
+        if (currentSheet.pvAtual !== pvAtual || currentSheet.pvTemporario !== pvTemporario) {
+          changed = true;
+          return {
+            ...n,
+            ficha: {
+              ...currentSheet,
+              pvAtual,
+              pvTemporario,
+            },
+            atualizadoEm: Date.now(),
+          };
+        }
+      }
+      return n;
+    });
+    if (changed) {
+      memoryNotesCache.set(ownerKey, nextList);
+    }
+  }
+}
 
 export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
   criadorId,
@@ -107,6 +188,11 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
   onChangeNotes,
   compactSidebarMode = false,
   onClose,
+  tokensOnMap = [],
+  sessionId,
+  onSyncNoteToToken,
+  onCreateTokenFromNote,
+  onApplyNoteDamageLog,
 }) => {
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(() => auth.currentUser);
   const isRemoteSnapshotRef = React.useRef<boolean>(false);
@@ -325,7 +411,12 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
     compactSidebarMode ? null : privateNotes[0]?.id || null
   );
 
+  const [notesSidebarView, setNotesSidebarView] = useState<'minhas' | 'bestiario'>('minhas');
   const [mode, setMode] = useState<'ler' | 'editar'>('ler');
+  const [noteSheetTab, setNoteSheetTab] = useState<'combate' | 'habilidades' | 'magias'>('combate');
+  const [showCombatStrip, setShowCombatStrip] = useState<boolean>(true);
+  const [isResistancesModalOpen, setIsResistancesModalOpen] = useState<boolean>(false);
+  const [isDamageModalOpen, setIsDamageModalOpen] = useState<boolean>(false);
   const [splitPreviewInEdit, setSplitPreviewInEdit] = useState<boolean>(true);
   const [showSyntaxHelp, setShowSyntaxHelp] = useState<boolean>(false);
   const [showVariablesPanel, setShowVariablesPanel] = useState<boolean>(false);
@@ -366,6 +457,48 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
     }
   }, [effectiveOwnerId, compactSidebarMode]);
 
+  // Sincronização bidirecional: se um token vinculado à nota levou dano no mapa (ex.: tecla T),
+  // reflete automaticamente o PV atual/temporário de volta na ficha da nota!
+  useEffect(() => {
+    if (!tokensOnMap || tokensOnMap.length === 0) return;
+    setNotes((prev) => {
+      let changed = false;
+      const next = prev.map((n) => {
+        const linkedToken = tokensOnMap.find(
+          (t) => (n.linkedTokenId && t.id === n.linkedTokenId) || t.notaId === n.id
+        );
+        if (!linkedToken) return n;
+        const currentSheet = getNoteSheetData(n);
+        const tokenPv =
+          typeof linkedToken.pvAtual === 'number' ? linkedToken.pvAtual : currentSheet.pvAtual;
+        const tokenTemp =
+          typeof linkedToken.pvTemporario === 'number'
+            ? linkedToken.pvTemporario
+            : currentSheet.pvTemporario;
+        const needsLinkId = n.linkedTokenId !== linkedToken.id;
+        if (
+          tokenPv !== currentSheet.pvAtual ||
+          tokenTemp !== currentSheet.pvTemporario ||
+          needsLinkId
+        ) {
+          changed = true;
+          return {
+            ...n,
+            linkedTokenId: linkedToken.id,
+            ficha: {
+              ...currentSheet,
+              pvAtual: tokenPv,
+              pvTemporario: tokenTemp,
+            },
+            atualizadoEm: Date.now(),
+          };
+        }
+        return n;
+      });
+      return changed ? next : prev;
+    });
+  }, [tokensOnMap]);
+
   // Se o filtro apontar para uma pasta que não pertence a este usuário, cai para 'todas'
   const effectiveFolderFilter = useMemo(() => {
     if (selectedFolderFilter === 'todas' || selectedFolderFilter === 'sem-pasta') {
@@ -392,10 +525,23 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
     return visibleNotesInFolder[0] || privateNotes[0];
   }, [openedNoteModalId, visibleNotesInFolder, privateNotes]);
 
-  // Avalia reativamente TODAS as variáveis de TODAS as notas particulares deste criador
+  const activeNoteSheet = useMemo(() => getNoteSheetData(activeNote), [activeNote]);
+
+  const activeNoteSheetFallbackVars = useMemo(
+    () => buildNoteSheetFallbackVars(activeNoteSheet),
+    [activeNoteSheet]
+  );
+
+  // Avalia reativamente as variáveis priorizando sempre as definições da nota aberta (activeNote por último)
+  // (incluindo fallback automático para {lvl}, {prof}, {ca}, {pv}, {pv_max}, {pv_temp}, {iniciativa})
+  const orderedNotesForEval = useMemo(() => {
+    if (!activeNote) return privateNotes;
+    return [...privateNotes.filter((n) => n.id !== activeNote.id), activeNote];
+  }, [privateNotes, activeNote]);
+
   const evaluatedVariables = useMemo(
-    () => evaluateAllNoteVariables(privateNotes),
-    [privateNotes]
+    () => evaluateAllNoteVariables(orderedNotesForEval, activeNoteSheetFallbackVars),
+    [orderedNotesForEval, activeNoteSheetFallbackVars]
   );
 
   const variablesList = useMemo(
@@ -413,6 +559,171 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
     () => (activeNote ? parseDiscordMarkdownBlocks(activeNote.conteudo) : []),
     [activeNote]
   );
+
+  // Atualiza dados de ficha da nota ativa e sincroniza imediatamente com o token vinculado (se houver)
+  const handleUpdateActiveNoteSheet = (updater: (prev: NoteSheetData) => NoteSheetData) => {
+    if (!activeNote) return;
+    const current = getNoteSheetData(activeNote);
+    const updatedSheet = updater(current);
+    setNotes((prev) =>
+      prev.map((n) => {
+        if (n.id !== activeNote.id) return n;
+        let nextNote: QuestPortalNote = {
+          ...n,
+          ficha: updatedSheet,
+          criadorId: effectiveOwnerId,
+          atualizadoEm: Date.now(),
+        };
+        if (updatedSheet.nivel !== current.nivel) {
+          nextNote = updateVariableInNotes([nextNote], 'nivel', String(updatedSheet.nivel))[0];
+          nextNote = updateVariableInNotes(
+            [nextNote],
+            'prof',
+            String(updatedSheet.bonusProficiencia)
+          )[0];
+        }
+        return nextNote;
+      })
+    );
+    if (activeNote.linkedTokenId && onSyncNoteToToken) {
+      onSyncNoteToToken(activeNote.linkedTokenId, {
+        nome: activeNote.titulo,
+        notaId: activeNote.id,
+        notaOwnerSessionId: sessionId || effectiveOwnerId,
+        pvAtual: updatedSheet.pvAtual,
+        pvMaximo: updatedSheet.pvMaximo,
+        pvTemporario: updatedSheet.pvTemporario,
+        ca: updatedSheet.classeArmadura,
+        condicoes: updatedSheet.condicoes,
+        resistenciasDano: sanitizeDamageDefenses(updatedSheet.resistenciasDano),
+      });
+    }
+  };
+
+  // Vincula/desvincula a nota ativa a um token existente no mapa
+  const handleLinkActiveNoteToToken = (tokenId: string) => {
+    if (!activeNote) return;
+    const previousTokenId = activeNote.linkedTokenId;
+    const nextTokenId = tokenId || null;
+    const currentSheet = getNoteSheetData(activeNote);
+
+    if (previousTokenId && previousTokenId !== nextTokenId && onSyncNoteToToken) {
+      onSyncNoteToToken(previousTokenId, {
+        notaId: undefined,
+        notaOwnerSessionId: undefined,
+      });
+    }
+
+    setNotes((prev) =>
+      prev.map((n) =>
+        n.id === activeNote.id
+          ? {
+              ...n,
+              linkedTokenId: nextTokenId,
+              ficha: currentSheet,
+              atualizadoEm: Date.now(),
+            }
+          : n
+      )
+    );
+
+    if (nextTokenId && onSyncNoteToToken) {
+      onSyncNoteToToken(nextTokenId, {
+        notaId: activeNote.id,
+        notaOwnerSessionId: sessionId || effectiveOwnerId,
+        pvAtual: currentSheet.pvAtual,
+        pvMaximo: currentSheet.pvMaximo,
+        pvTemporario: currentSheet.pvTemporario,
+        ca: currentSheet.classeArmadura,
+        condicoes: currentSheet.condicoes,
+        resistenciasDano: sanitizeDamageDefenses(currentSheet.resistenciasDano),
+      });
+    }
+  };
+
+  // Coloca um token no grid vinculado a uma nota específica (usado tanto no card da sidebar quanto no cabeçalho da nota)
+  const handlePlaceNoteOnGrid = (targetNote: QuestPortalNote) => {
+    if (!onCreateTokenFromNote) return;
+    const currentSheet = getNoteSheetData(targetNote);
+    const createdTokenId = onCreateTokenFromNote(targetNote, currentSheet);
+    if (createdTokenId) {
+      setNotes((prev) =>
+        prev.map((n) =>
+          n.id === targetNote.id
+            ? {
+                ...n,
+                linkedTokenId: createdTokenId,
+                ficha: currentSheet,
+                atualizadoEm: Date.now(),
+              }
+            : n
+        )
+      );
+      setLastActionFeedback({
+        tipo: 'calculo',
+        rotulo: 'Token Colocado no Grid',
+        expressaoOriginal: targetNote.titulo,
+        expressaoResolvida: `Token adicionado ao mapa (PV ${currentSheet.pvAtual}/${currentSheet.pvMaximo} · CA ${currentSheet.classeArmadura} ocultos para jogadores)`,
+        timestamp: Date.now(),
+      });
+    }
+  };
+
+  // Cria um novo token no mapa já vinculado à nota atualmente aberta
+  const handleCreateLinkedToken = () => {
+    if (!activeNote) return;
+    handlePlaceNoteOnGrid(activeNote);
+  };
+
+  // Importa um monstro completo do Bestiário 5e.tools para as Notas (sem adicionar direto no grid)
+  const handleConfirmBestiaryImport = (payload: BestiaryImportConfirmPayload) => {
+    let resolvedPastaId: string | null = null;
+    if (payload.targetFolderId === '__bestiario__') {
+      const existing = privateFolders.find(
+        (f) => f.nome.trim().toLowerCase() === 'bestiário' || f.nome.trim().toLowerCase() === 'bestiario'
+      );
+      if (existing) {
+        resolvedPastaId = existing.id;
+      } else {
+        const { folders: nextFolders, created } = createPrivateFolder(
+          privateFolders,
+          'Bestiário',
+          effectiveOwnerId
+        );
+        setFolders(nextFolders);
+        resolvedPastaId = created.id;
+      }
+    } else if (payload.targetFolderId && payload.targetFolderId !== '__none__') {
+      resolvedPastaId = payload.targetFolderId;
+    }
+
+    const importedNote = convertBestiaryMonsterToNote(payload.monster, {
+      criadorId: effectiveOwnerId,
+      pastaId: resolvedPastaId,
+      tituloCustom: payload.tituloCustom,
+      tokenImagemUrl: payload.monster.tokenProxyUrl,
+      edition: payload.monster.edition,
+    });
+
+    const finalNote: QuestPortalNote = {
+      ...importedNote,
+      linkedTokenId: null,
+    };
+
+    setNotes((prev) => [finalNote, ...prev]);
+    setNotesSidebarView('minhas');
+    setSelectedFolderFilter('todas');
+    setOpenedNoteModalId(finalNote.id);
+    setNoteSheetTab('combate');
+    setMode('ler');
+    setLastActionFeedback({
+      tipo: 'calculo',
+      rotulo: `Importado de 5e.tools · ${payload.monster.edition || '5e'} (${payload.monster.source})`,
+      expressaoOriginal: finalNote.titulo,
+      expressaoResolvida: `Salvo em Notas com ${finalNote.ficha?.magias.length || 0} magias! Clique em "+ Colocar no Grid" quando quiser inserir o token no mapa.`,
+      timestamp: Date.now(),
+    });
+  };
 
   // Dispara rolagem de dados via callback `onRoll`
   const handleTriggerRoll = (rawExpr: string, rotulo?: string) => {
@@ -561,12 +872,22 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
       pastaId: targetFolderId,
       criadorId: effectiveOwnerId,
       atualizadoEm: Date.now(),
-      conteudo: `# ${finalTitle}\n-# Nota Particular de ${nomeCriador} • Use {mod_des} ou qualquer variável das suas notas!\n\nEscreva suas anotações, segredos, tabelas ou rolagens como 1d20 + {mod_des} aqui.`,
+      ficha: createDefaultNoteSheetData({
+        classe: '',
+        subclasse: '',
+        nivel: 1,
+        classeArmadura: 12,
+        iniciativaBonus: 0,
+        pvAtual: 20,
+        pvMaximo: 20,
+      }),
+      conteudo: `# ${finalTitle}\n-# Nota Particular de ${nomeCriador} • Use {lvl}, {prof}, {ca}, {pv} ou qualquer variável das suas notas!\n\nEscreva suas anotações, segredos, tabelas ou rolagens como 1d20 + {prof} aqui.`,
     };
     setNotes((prev) => [...prev, newNote]);
     setIsCreatingNote(false);
     setNewNoteTitle('');
     setOpenedNoteModalId(newId);
+    setNoteSheetTab('combate');
     setMode('editar');
   };
 
@@ -1036,174 +1357,380 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
         aria-label={`Nota Particular: ${activeNote.titulo}`}
       >
         <div className="w-full max-w-6xl bg-[#211E18] border border-[#373126] rounded-2xl shadow-2xl overflow-hidden flex flex-col h-[92vh] max-h-[94vh]">
-          {/* TOP BANNER IGUAL AO CABEÇALHO DA FICHA D&D 5E */}
-          <div className="bg-[#2C281F] border-b border-[#373126] px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5 min-w-0 flex-1">
-              <div className="w-12 h-12 rounded-xl bg-[#C4A657]/15 border-2 border-[#C4A657]/60 flex items-center justify-center shrink-0">
-                <BookOpen className="w-6 h-6 text-[#E3CB80]" />
+          {/* TOP BANNER IGUAL AO CABEÇALHO DA FICHA D&D 5E (COM NÍVEL, CLASSE/SUBCLASSE E TOKEN) */}
+          <div className="bg-[#2C281F] border-b border-[#373126] px-5 py-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                {activeNoteSheet.tokenImagemUrl ? (
+                  <div className="w-12 h-12 rounded-full bg-[#100F0D] border-2 border-[#C4A657] overflow-hidden shrink-0 shadow">
+                    <img
+                      src={activeNoteSheet.tokenImagemUrl}
+                      alt={`Token de ${activeNote.titulo}`}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                ) : (
+                  <div className="w-12 h-12 rounded-xl bg-[#C4A657]/15 border-2 border-[#C4A657]/60 flex items-center justify-center shrink-0">
+                    <BookOpen className="w-6 h-6 text-[#E3CB80]" />
+                  </div>
+                )}
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <input
+                      type="text"
+                      aria-label="Nome da Nota"
+                      value={activeNote.titulo}
+                      onChange={(e) => {
+                        const nextTitle = e.target.value;
+                        handleUpdateNoteTitle(activeNote.id, nextTitle);
+                        if (activeNote.linkedTokenId && onSyncNoteToToken) {
+                          onSyncNoteToToken(activeNote.linkedTokenId, { nome: nextTitle });
+                        }
+                      }}
+                      className="text-xl font-bold text-[#E8E1D2] bg-transparent border-b border-transparent hover:border-[#373126] focus:border-[#C4A657] focus:outline-none w-48 sm:w-64"
+                      style={{ fontFamily: 'Cinzel, serif' }}
+                    />
+
+                    {/* Classe e Subclasse (igual à ficha) */}
+                    <div className="flex items-center gap-1.5 text-xs">
+                      <input
+                        type="text"
+                        aria-label="Classe da Nota"
+                        value={activeNoteSheet.classe}
+                        onChange={(e) =>
+                          handleUpdateActiveNoteSheet((prev) => ({
+                            ...prev,
+                            classe: e.target.value,
+                          }))
+                        }
+                        placeholder="Classe"
+                        className="w-36 bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-lg px-2 py-1 text-xs text-[#E8E1D2] placeholder-[#989080] focus:outline-none"
+                      />
+                      <span className="text-[#989080]">/</span>
+                      <input
+                        type="text"
+                        aria-label="Subclasse da Nota"
+                        value={activeNoteSheet.subclasse}
+                        onChange={(e) =>
+                          handleUpdateActiveNoteSheet((prev) => ({
+                            ...prev,
+                            subclasse: e.target.value,
+                          }))
+                        }
+                        placeholder="Subclasse"
+                        className="w-32 bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-lg px-2 py-1 text-xs text-[#E3CB80] placeholder-[#989080] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Sub-linha: Pasta, Alternar Nota, Vincular Token no Mapa */}
+                  <div className="flex items-center gap-2.5 mt-1.5 text-xs flex-wrap">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] text-[#989080] uppercase font-semibold">
+                        PASTA:
+                      </span>
+                      <select
+                        aria-label="Pasta da nota aberta"
+                        value={activeNote.pastaId || ''}
+                        onChange={(e) => handleMoveNoteFolder(activeNote.id, e.target.value)}
+                        className="bg-[#100F0D] border border-[#373126] rounded px-2 py-0.5 text-[#E8E1D2] text-xs focus:outline-none focus:border-[#C4A657]"
+                      >
+                        <option value="">Sem Pasta</option>
+                        {privateFolders.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.nome}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] text-[#989080] uppercase font-semibold">
+                        NOTA:
+                      </span>
+                      <select
+                        aria-label="Alternar para outra nota particular"
+                        value={activeNote.id}
+                        onChange={(e) => setOpenedNoteModalId(e.target.value)}
+                        className="bg-[#100F0D] border border-[#373126] rounded px-2 py-0.5 text-[#E3CB80] font-semibold text-xs focus:outline-none focus:border-[#C4A657]"
+                      >
+                        {privateNotes.map((n) => {
+                          const fName = privateFolders.find((f) => f.id === n.pastaId)?.nome;
+                          return (
+                            <option key={n.id} value={n.id}>
+                              {n.titulo} {fName ? `(${fName})` : ''}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+
+                    {/* Vinculação com Token no Mapa */}
+                    <div className="flex items-center gap-1.5">
+                      <Link2 className="w-3 h-3 text-[#C4A657]" />
+                      <select
+                        aria-label="Token vinculado à nota no mapa"
+                        data-testid="note-token-link-select"
+                        value={activeNote.linkedTokenId || ''}
+                        onChange={(e) => handleLinkActiveNoteToToken(e.target.value)}
+                        className="bg-[#100F0D] border border-[#373126] rounded px-2 py-0.5 text-[#E8E1D2] text-xs focus:outline-none focus:border-[#C4A657]"
+                      >
+                        <option value="">Sem Token no Mapa</option>
+                        {tokensOnMap.map((tok) => (
+                          <option key={tok.id} value={tok.id}>
+                            Token: {tok.nome}
+                          </option>
+                        ))}
+                      </select>
+                      {onCreateTokenFromNote &&
+                        !(
+                          activeNote.linkedTokenId &&
+                          tokensOnMap.some((t) => t.id === activeNote.linkedTokenId)
+                        ) && (
+                          <button
+                            type="button"
+                            data-testid="note-create-token-btn"
+                            onClick={handleCreateLinkedToken}
+                            className="px-2.5 py-0.5 rounded bg-[#C4A657] hover:bg-[#E3CB80] border border-[#E3CB80]/70 text-[#100F0D] text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer shadow-sm"
+                            title="Colocar este token no grid (com PV e CA ocultos para os jogadores)"
+                          >
+                            <MapPin className="w-3 h-3" />
+                            <span>+ Colocar no Grid</span>
+                          </button>
+                        )}
+                    </div>
+                  </div>
+                </div>
               </div>
 
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <input
-                    type="text"
-                    aria-label="Nome da Nota"
-                    value={activeNote.titulo}
-                    onChange={(e) => handleUpdateNoteTitle(activeNote.id, e.target.value)}
-                    className="text-xl font-bold text-[#E8E1D2] bg-transparent border-b border-transparent hover:border-[#373126] focus:border-[#C4A657] focus:outline-none w-56 sm:w-72"
-                    style={{ fontFamily: 'Cinzel, serif' }}
-                  />
-                  <span className="text-xs text-[#989080] font-mono">
-                    · NOTA PARTICULAR ({nomeCriador}) ·{' '}
-                    {currentFolder ? `Pasta: ${currentFolder.nome}` : 'Sem Pasta'}
-                  </span>
+              {/* ESPAÇO PRÓPRIO PARA NÍVEL (LVL) + PROFICIÊNCIA + FECHAR */}
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <div
+                  data-testid="note-level-box"
+                  className="bg-[#100F0D] border border-[#C4A657]/50 rounded-xl px-2.5 py-1.5 flex items-center gap-2"
+                >
+                  <div className="text-center">
+                    <div className="text-[9px] font-bold uppercase tracking-wider text-[#E3CB80]">
+                      Nível (LVL)
+                    </div>
+                    <div className="flex items-center gap-1 mt-0.5">
+                      <button
+                        type="button"
+                        aria-label="Diminuir nível da nota"
+                        onClick={() =>
+                          handleUpdateActiveNoteSheet((prev) =>
+                            applyLevelChangeToNoteSheet(prev, prev.nivel - 1)
+                          )
+                        }
+                        className="w-5 h-5 rounded bg-[#2C281F] hover:bg-[#373126] text-[#E8E1D2] flex items-center justify-center cursor-pointer"
+                      >
+                        <Minus className="w-3 h-3" />
+                      </button>
+                      <input
+                        type="number"
+                        aria-label="Nível da Nota"
+                        min={1}
+                        max={20}
+                        value={activeNoteSheet.nivel}
+                        onChange={(e) =>
+                          handleUpdateActiveNoteSheet((prev) =>
+                            applyLevelChangeToNoteSheet(prev, Number(e.target.value) || 1)
+                          )
+                        }
+                        className="w-9 text-center font-mono text-sm font-bold text-[#E8E1D2] bg-transparent focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        aria-label="Aumentar nível da nota"
+                        onClick={() =>
+                          handleUpdateActiveNoteSheet((prev) =>
+                            applyLevelChangeToNoteSheet(prev, prev.nivel + 1)
+                          )
+                        }
+                        className="w-5 h-5 rounded bg-[#2C281F] hover:bg-[#373126] text-[#E8E1D2] flex items-center justify-center cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="pl-2 border-l border-[#373126] text-center">
+                    <div className="text-[9px] font-bold uppercase text-[#989080]">Prof.</div>
+                    <div
+                      data-testid="note-prof-display"
+                      className="text-sm font-mono font-bold text-[#547C55]"
+                    >
+                      +{activeNoteSheet.bonusProficiencia}
+                    </div>
+                  </div>
                 </div>
 
-                {/* Seletores rápidos no subcabeçalho (Pasta da Nota + Troca Rápida de Nota) */}
-                <div className="flex items-center gap-3 mt-1.5 text-xs flex-wrap">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] text-[#989080] uppercase font-semibold">
-                      PASTA:
-                    </span>
-                    <select
-                      aria-label="Pasta da nota aberta"
-                      value={activeNote.pastaId || ''}
-                      onChange={(e) => handleMoveNoteFolder(activeNote.id, e.target.value)}
-                      className="bg-[#100F0D] border border-[#373126] rounded px-2 py-0.5 text-[#E8E1D2] text-xs focus:outline-none focus:border-[#C4A657]"
-                    >
-                      <option value="">Sem Pasta</option>
-                      {privateFolders.map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.nome}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <span className="text-[#373126]">·</span>
-
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] text-[#989080] uppercase font-semibold">
-                      ALTERNAR NOTA:
-                    </span>
-                    <select
-                      aria-label="Alternar para outra nota particular"
-                      value={activeNote.id}
-                      onChange={(e) => setOpenedNoteModalId(e.target.value)}
-                      className="bg-[#100F0D] border border-[#373126] rounded px-2 py-0.5 text-[#E3CB80] font-semibold text-xs focus:outline-none focus:border-[#C4A657]"
-                    >
-                      {privateNotes.map((n) => {
-                        const fName = privateFolders.find((f) => f.id === n.pastaId)?.nome;
-                        return (
-                          <option key={n.id} value={n.id}>
-                            {n.titulo} {fName ? `(${fName})` : ''}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  </div>
-
-                  <span className="text-[#373126] hidden sm:inline">·</span>
-                  <span className="text-[11px] text-[#547C55] font-mono hidden sm:inline">
-                    {variablesList.length} variáveis reativas ativas
-                  </span>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (compactSidebarMode) {
+                      setOpenedNoteModalId(null);
+                    } else {
+                      onClose?.();
+                    }
+                  }}
+                  aria-label="Fechar tela da nota"
+                  className="px-3 py-2 rounded-xl bg-[#211E18] border border-[#373126] hover:bg-[#843F3A] hover:border-[#843F3A] text-[#E8E1D2] text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                  title="Fechar tela da nota e voltar"
+                >
+                  <X className="w-4 h-4" />
+                  <span>Fechar</span>
+                </button>
               </div>
             </div>
 
-            {/* CONTROLES DO TOPO DIREITO DA TELA DE NOTA */}
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="inline-flex rounded-xl bg-[#100F0D] p-1 border border-[#373126]">
+            {/* BARRA DE ABAS DA FICHA + CONTROLES DO EDITOR DE NOTAS */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[#373126]/80">
+              {/* Hotbar de Abas estilo Ficha D&D 5e */}
+              <div className="flex items-center gap-1.5 flex-wrap" role="tablist">
                 <button
                   type="button"
-                  onClick={() => setMode('ler')}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                    mode === 'ler'
+                  role="tab"
+                  aria-selected={noteSheetTab === 'combate'}
+                  data-testid="note-tab-combate"
+                  onClick={() => setNoteSheetTab('combate')}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                    noteSheetTab === 'combate'
                       ? 'bg-[#C4A657] text-[#100F0D] shadow'
-                      : 'text-[#989080] hover:text-[#E8E1D2]'
+                      : 'bg-[#100F0D] border border-[#373126] text-[#989080] hover:text-[#E8E1D2]'
+                  }`}
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                  <span>1. Nota & Combate</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={noteSheetTab === 'habilidades'}
+                  data-testid="note-tab-habilidades"
+                  onClick={() => setNoteSheetTab('habilidades')}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                    noteSheetTab === 'habilidades'
+                      ? 'bg-[#C4A657] text-[#100F0D] shadow'
+                      : 'bg-[#100F0D] border border-[#373126] text-[#989080] hover:text-[#E8E1D2]'
                   }`}
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  Ler / Jogar
+                  <span>2. Habilidades & Talentos</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => setMode('editar')}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                    mode === 'editar'
-                      ? 'bg-[#E3CB80] text-[#100F0D] shadow'
-                      : 'text-[#989080] hover:text-[#E8E1D2]'
+                  role="tab"
+                  aria-selected={noteSheetTab === 'magias'}
+                  data-testid="note-tab-magias"
+                  onClick={() => setNoteSheetTab('magias')}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                    noteSheetTab === 'magias'
+                      ? 'bg-[#C4A657] text-[#100F0D] shadow'
+                      : 'bg-[#100F0D] border border-[#373126] text-[#989080] hover:text-[#E8E1D2]'
                   }`}
                 >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  Editar Texto
+                  <Swords className="w-3.5 h-3.5" />
+                  <span>3. Magias & Inventário</span>
                 </button>
               </div>
 
-              {mode === 'editar' && (
-                <button
-                  type="button"
-                  onClick={() => setSplitPreviewInEdit((prev) => !prev)}
-                  className={`hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
-                    splitPreviewInEdit
-                      ? 'bg-[#C4A657]/20 border-[#C4A657]/60 text-[#E3CB80]'
-                      : 'bg-[#100F0D] border-[#373126] text-[#989080] hover:text-[#E8E1D2]'
-                  }`}
-                  title="Alternar visualização lado a lado enquanto edita"
-                >
-                  <Columns className="w-3.5 h-3.5" />
-                  <span>Lado a Lado</span>
-                </button>
+              {/* Controles específicos do texto/fórmulas (visíveis na aba Nota & Combate) */}
+              {noteSheetTab === 'combate' && (
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setShowCombatStrip((prev) => !prev)}
+                    className="px-2.5 py-1.5 rounded-xl bg-[#100F0D] border border-[#373126] hover:border-[#C4A657]/50 text-[11px] font-semibold text-[#E8E1D2] flex items-center gap-1 cursor-pointer"
+                    title="Mostrar ou recolher painel de Combate e Resistências"
+                  >
+                    {showCombatStrip ? (
+                      <>
+                        <ChevronUp className="w-3.5 h-3.5 text-[#E3CB80]" />
+                        <span>Recolher Combate</span>
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown className="w-3.5 h-3.5 text-[#E3CB80]" />
+                        <span>Painel Combate (PV {activeNoteSheet.pvAtual}/{activeNoteSheet.pvMaximo})</span>
+                      </>
+                    )}
+                  </button>
+
+                  <div className="inline-flex rounded-xl bg-[#100F0D] p-0.5 border border-[#373126]">
+                    <button
+                      type="button"
+                      onClick={() => setMode('ler')}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer ${
+                        mode === 'ler'
+                          ? 'bg-[#C4A657] text-[#100F0D] shadow'
+                          : 'text-[#989080] hover:text-[#E8E1D2]'
+                      }`}
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      Ler / Jogar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMode('editar')}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer ${
+                        mode === 'editar'
+                          ? 'bg-[#E3CB80] text-[#100F0D] shadow'
+                          : 'text-[#989080] hover:text-[#E8E1D2]'
+                      }`}
+                    >
+                      <Edit3 className="w-3 h-3" />
+                      Editar Texto
+                    </button>
+                  </div>
+
+                  {mode === 'editar' && (
+                    <button
+                      type="button"
+                      onClick={() => setSplitPreviewInEdit((prev) => !prev)}
+                      className={`hidden lg:flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
+                        splitPreviewInEdit
+                          ? 'bg-[#C4A657]/20 border-[#C4A657]/60 text-[#E3CB80]'
+                          : 'bg-[#100F0D] border-[#373126] text-[#989080] hover:text-[#E8E1D2]'
+                      }`}
+                    >
+                      <Columns className="w-3.5 h-3.5" />
+                      <span>Lado a Lado</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setShowVariablesPanel((prev) => !prev)}
+                    className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold border flex items-center gap-1 cursor-pointer ${
+                      showVariablesPanel || errorVariables.length > 0
+                        ? 'bg-[#C4A657]/20 border-[#C4A657]/60 text-[#E3CB80]'
+                        : 'bg-[#100F0D] border-[#373126] text-[#E8E1D2] hover:border-[#C4A657]/50'
+                    }`}
+                  >
+                    <Calculator className="w-3.5 h-3.5" />
+                    <span>Variáveis ({variablesList.length})</span>
+                    {errorVariables.length > 0 && (
+                      <span className="px-1.5 py-0.2 rounded bg-[#843F3A] text-[#E8E1D2] text-[10px] font-bold">
+                        {errorVariables.length}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowSyntaxHelp((prev) => !prev)}
+                    className={`p-1.5 rounded-xl border cursor-pointer ${
+                      showSyntaxHelp
+                        ? 'bg-[#C4A657]/20 border-[#C4A657] text-[#E3CB80]'
+                        : 'bg-[#100F0D] border-[#373126] text-[#989080] hover:text-[#E8E1D2]'
+                    }`}
+                    title="Guia rápido de sintaxe (Markdown Discord, Variáveis e Botões)"
+                  >
+                    <HelpCircle className="w-4 h-4" />
+                  </button>
+                </div>
               )}
-
-              <button
-                type="button"
-                onClick={() => setShowVariablesPanel((prev) => !prev)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold border flex items-center gap-1.5 cursor-pointer ${
-                  showVariablesPanel || errorVariables.length > 0
-                    ? 'bg-[#C4A657]/20 border-[#C4A657]/60 text-[#E3CB80]'
-                    : 'bg-[#100F0D] border-[#373126] text-[#E8E1D2] hover:border-[#C4A657]/50'
-                }`}
-                title="Inspecionar todas as variáveis e modificadores calculados das suas notas"
-              >
-                <Calculator className="w-3.5 h-3.5" />
-                <span>Variáveis ({variablesList.length})</span>
-                {errorVariables.length > 0 && (
-                  <span className="px-1.5 py-0.2 rounded bg-[#843F3A] text-[#E8E1D2] text-[10px] font-bold">
-                    {errorVariables.length}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowSyntaxHelp((prev) => !prev)}
-                className={`p-2 rounded-xl border cursor-pointer ${
-                  showSyntaxHelp
-                    ? 'bg-[#C4A657]/20 border-[#C4A657] text-[#E3CB80]'
-                    : 'bg-[#100F0D] border-[#373126] text-[#989080] hover:text-[#E8E1D2]'
-                }`}
-                title="Guia rápido de sintaxe (Markdown Discord, Variáveis e Botões)"
-              >
-                <HelpCircle className="w-4 h-4" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (compactSidebarMode) {
-                    setOpenedNoteModalId(null);
-                  } else {
-                    onClose?.();
-                  }
-                }}
-                aria-label="Fechar tela da nota"
-                className="px-3 py-1.5 rounded-xl bg-[#211E18] border border-[#373126] hover:bg-[#843F3A] hover:border-[#843F3A] text-[#E8E1D2] text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-                title="Fechar tela da nota e voltar"
-              >
-                <X className="w-4 h-4" />
-                <span>Fechar</span>
-              </button>
             </div>
           </div>
 
@@ -1220,15 +1747,22 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
             >
               <div className="flex items-center gap-2 min-w-0">
                 <Dices className="w-4 h-4 shrink-0" />
-                <span className="truncate">
-                  <strong>{lastActionFeedback.rotulo}:</strong> rolagem enviada para o chat de dados{' '}
-                  <code className="px-1.5 py-0.5 rounded bg-[#100F0D]/70 font-mono text-[#E3CB80]">
-                    {lastActionFeedback.expressaoResolvida}
-                  </code>{' '}
-                  <span className="text-[#989080]">
-                    (fórmula original: {lastActionFeedback.expressaoOriginal})
+                {lastActionFeedback.tipo === 'rolagem' ? (
+                  <span className="truncate">
+                    <strong>{lastActionFeedback.rotulo}:</strong> rolagem enviada para o chat de dados{' '}
+                    <code className="px-1.5 py-0.5 rounded bg-[#100F0D]/70 font-mono text-[#E3CB80]">
+                      {lastActionFeedback.expressaoResolvida}
+                    </code>{' '}
+                    <span className="text-[#989080]">
+                      (fórmula original: {lastActionFeedback.expressaoOriginal})
+                    </span>
                   </span>
-                </span>
+                ) : (
+                  <span className="truncate">
+                    <strong>{lastActionFeedback.rotulo}:</strong>{' '}
+                    <span className="text-[#E8E1D2]">{lastActionFeedback.expressaoResolvida}</span>
+                  </span>
+                )}
               </div>
               <button
                 type="button"
@@ -1301,162 +1835,240 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
             </div>
           )}
 
-          {/* CORPO PRINCIPAL DA TELA DA NOTA */}
-          <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
+          {/* CORPO PRINCIPAL DA TELA DA NOTA (3 ABAS ESTILO FICHA D&D 5E) */}
+          {noteSheetTab === 'habilidades' ? (
+            <NoteFeaturesTab
+              sheetData={activeNoteSheet}
+              onUpdateSheet={handleUpdateActiveNoteSheet}
+            />
+          ) : noteSheetTab === 'magias' ? (
+            <NoteSpellsInventoryTab
+              sheetData={activeNoteSheet}
+              onUpdateSheet={handleUpdateActiveNoteSheet}
+              onRollFormula={(label, formula) => handleTriggerRoll(formula, label)}
+            />
+          ) : (
             <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-              {mode === 'editar' ? (
-                <div className="flex-1 flex flex-col min-h-0 p-4 sm:p-5 space-y-3">
-                  {/* Barra de Inserção Rápida */}
-                  <div className="flex items-center gap-2 flex-wrap bg-[#100F0D] p-2.5 rounded-xl border border-[#373126] text-xs">
-                    <span className="text-[#989080] font-semibold mr-1">Inserir rápido:</span>
-                    <button
-                      type="button"
-                      onClick={() => handleInsertSnippet('[novo_atributo = 16]')}
-                      className="px-2.5 py-1 rounded-lg bg-[#2C281F] hover:bg-[#C4A657]/20 border border-[#373126] hover:border-[#C4A657]/60 text-[#E3CB80] font-mono text-xs cursor-pointer"
-                    >
-                      [var = valor]
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleInsertSnippet('[mod_atr = floor((novo_atributo - 10) / 2)]')
-                      }
-                      className="px-2.5 py-1 rounded-lg bg-[#2C281F] hover:bg-[#547C55]/25 border border-[#373126] hover:border-[#547C55] text-[#547C55] font-mono text-xs cursor-pointer"
-                    >
-                      floor((x-10)/2)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleInsertSnippet('[rolar: Ataque | 1d20 + {mod_des} + {prof}]')
-                      }
-                      className="px-2.5 py-1 rounded-lg bg-[#2C281F] hover:bg-[#C4A657]/20 border border-[#373126] hover:border-[#C4A657]/60 text-[#C4A657] font-mono text-xs cursor-pointer"
-                    >
-                      [rolar: Rótulo | 1d20]
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleInsertSnippet('-# Subtexto pequeno estilo Discord')}
-                      className="px-2.5 py-1 rounded-lg bg-[#2C281F] hover:bg-[#C4A657]/20 border border-[#373126] text-[#989080] hover:text-[#E8E1D2] font-mono text-xs cursor-pointer"
-                    >
-                      -# subtexto
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleInsertSnippet(
-                          '\n| Habilidade | Bônus | Ação |\n| :--- | :---: | :--- |\n| Golpe Rápido | {+mod_des} | [rolar: Golpe Rápido | 1d20 + {mod_des}] |'
-                        )
-                      }
-                      className="px-2.5 py-1 rounded-lg bg-[#2C281F] hover:bg-[#C4A657]/20 border border-[#373126] hover:border-[#C4A657]/60 text-[#E3CB80] font-mono text-xs flex items-center gap-1 cursor-pointer"
-                    >
-                      <Table className="w-3.5 h-3.5" /> Tabela
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleInsertSnippet('\n```\nBloco de código\n```')}
-                      className="px-2.5 py-1 rounded-lg bg-[#2C281F] hover:bg-[#C4A657]/20 border border-[#373126] text-[#E8E1D2] font-mono text-xs flex items-center gap-1 cursor-pointer"
-                    >
-                      <Code className="w-3.5 h-3.5" /> Código
-                    </button>
-                  </div>
-
-                  {/* Área de Edição (Com suporte Lado a Lado no Desktop) */}
-                  <div
-                    className={`flex-1 grid gap-4 min-h-0 ${
-                      splitPreviewInEdit ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1'
-                    }`}
-                  >
-                    <textarea
-                      aria-label="Editor de texto da nota"
-                      value={activeNote.conteudo}
-                      onChange={(e) => handleUpdateActiveNoteContent(e.target.value)}
-                      placeholder="Digite sua nota particular usando Markdown do Discord, [variavel = valor], {formulas} e [rolar: Rótulo | 1d20 + {mod}]..."
-                      className="w-full h-full bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-xl p-4 font-mono text-sm text-[#E8E1D2] placeholder-[#989080] leading-relaxed resize-none focus:outline-none"
-                    />
-
-                    {splitPreviewInEdit && (
-                      <div className="hidden lg:flex flex-col h-full bg-[#100F0D] border border-[#373126] rounded-xl overflow-hidden">
-                        <div className="px-4 py-2 bg-[#2C281F] border-b border-[#373126] text-[11px] font-bold uppercase tracking-wider text-[#989080]">
-                          Pré-visualização Interativa em Tempo Real
-                        </div>
-                        <div className="flex-1 overflow-y-auto p-5 space-y-1">
-                          {parsedBlocks.map((block, idx) => renderBlock(block, idx))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ) : (
-                <div className="flex-1 overflow-y-auto px-6 py-6 sm:px-10 sm:py-8 space-y-1.5">
-                  {parsedBlocks.length === 0 ? (
-                    <div className="text-center py-16 text-[#989080] text-sm">
-                      Nota vazia. Clique em <strong className="text-[#E3CB80]">Editar Texto</strong> no topo para escrever.
-                    </div>
-                  ) : (
-                    parsedBlocks.map((block, idx) => renderBlock(block, idx))
-                  )}
-                </div>
+              {/* PAINEL DE COMBATE, PV, RESISTÊNCIAS (+) E CONDIÇÕES */}
+              {showCombatStrip && (
+                <NoteCombatStrip
+                  sheetData={activeNoteSheet}
+                  noteTitle={activeNote.titulo}
+                  onUpdateSheet={handleUpdateActiveNoteSheet}
+                  onRollFormula={(label, formula) => handleTriggerRoll(formula, label)}
+                  onOpenResistancesModal={() => setIsResistancesModalOpen(true)}
+                  onOpenDamageModal={() => setIsDamageModalOpen(true)}
+                />
               )}
-            </div>
 
-            {/* PAINEL LATERAL DE VARIÁVEIS DENTRO DO MODAL */}
-            {showVariablesPanel && (
-              <div className="w-full lg:w-80 border-t lg:border-t-0 lg:border-l border-[#373126] bg-[#100F0D] flex flex-col max-h-64 lg:max-h-none overflow-y-auto p-4 space-y-3 shrink-0">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-[#E3CB80]">
-                    Suas Variáveis ({variablesList.length})
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowVariablesPanel(false)}
-                    className="text-[#989080] hover:text-[#E8E1D2] cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-                <p className="text-xs text-[#989080] leading-relaxed">
-                  Variáveis definidas em qualquer uma das suas notas podem ser usadas em todas as
-                  suas pastas com <code className="text-[#547C55]">{'{nome}'}</code>.
-                </p>
-
-                <div className="space-y-2">
-                  {variablesList.map((v: EvaluatedVariable) => (
-                    <div
-                      key={v.chaveNormalizada}
-                      className={`p-2.5 rounded-xl border text-xs font-mono flex items-center justify-between gap-2 ${
-                        v.erro || v.ciclo
-                          ? 'bg-[#843F3A]/20 border-[#843F3A]/60 text-[#E8E1D2]'
-                          : 'bg-[#2C281F] border-[#373126] text-[#E8E1D2]'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="font-bold text-[#E3CB80] truncate">{`{${v.chaveNormalizada}}`}</div>
-                        <div className="text-[10px] text-[#989080] truncate" title={v.expressaoBruta}>
-                          = {v.expressaoBruta} ({v.notaTitulo})
-                        </div>
-                        {v.erro && <div className="text-[10px] text-[#843F3A]">{v.erro}</div>}
+              {/* ESSÊNCIA DO BLOCO DE NOTAS: MARKDOWN DISCORD + VARIÁVEIS REATIVAS + DADOS INLINE */}
+              <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
+                <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+                  {mode === 'editar' ? (
+                    <div className="flex-1 flex flex-col min-h-0 p-4 sm:p-5 space-y-3">
+                      {/* Barra de Inserção Rápida */}
+                      <div className="flex items-center gap-2 flex-wrap bg-[#100F0D] p-2.5 rounded-xl border border-[#373126] text-xs">
+                        <span className="text-[#989080] font-semibold mr-1">Inserir rápido:</span>
+                        <button
+                          type="button"
+                          onClick={() => handleInsertSnippet('[novo_atributo = 16]')}
+                          className="px-2.5 py-1 rounded-lg bg-[#2C281F] hover:bg-[#C4A657]/20 border border-[#373126] hover:border-[#C4A657]/60 text-[#E3CB80] font-mono text-xs cursor-pointer"
+                        >
+                          [var = valor]
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleInsertSnippet('[mod_atr = floor((novo_atributo - 10) / 2)]')
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-[#2C281F] hover:bg-[#547C55]/25 border border-[#373126] hover:border-[#547C55] text-[#547C55] font-mono text-xs cursor-pointer"
+                        >
+                          floor((x-10)/2)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleInsertSnippet('[rolar: Ataque | 1d20 + {mod_des} + {prof}]')
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-[#2C281F] hover:bg-[#C4A657]/20 border border-[#373126] hover:border-[#C4A657]/60 text-[#C4A657] font-mono text-xs cursor-pointer"
+                        >
+                          [rolar: Rótulo | 1d20]
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleInsertSnippet('-# Subtexto pequeno estilo Discord')}
+                          className="px-2.5 py-1 rounded-lg bg-[#2C281F] hover:bg-[#C4A657]/20 border border-[#373126] text-[#989080] hover:text-[#E8E1D2] font-mono text-xs cursor-pointer"
+                        >
+                          -# subtexto
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleInsertSnippet(
+                              '\n| Habilidade | Bônus | Ação |\n| :--- | :---: | :--- |\n| Golpe Rápido | {+mod_des} | [rolar: Golpe Rápido | 1d20 + {mod_des}] |'
+                            )
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-[#2C281F] hover:bg-[#C4A657]/20 border border-[#373126] hover:border-[#C4A657]/60 text-[#E3CB80] font-mono text-xs flex items-center gap-1 cursor-pointer"
+                        >
+                          <Table className="w-3.5 h-3.5" /> Tabela
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleInsertSnippet('\n```\nBloco de código\n```')}
+                          className="px-2.5 py-1 rounded-lg bg-[#2C281F] hover:bg-[#C4A657]/20 border border-[#373126] text-[#E8E1D2] font-mono text-xs flex items-center gap-1 cursor-pointer"
+                        >
+                          <Code className="w-3.5 h-3.5" /> Código
+                        </button>
                       </div>
-                      <div className="shrink-0 font-bold text-sm">
-                        {v.ciclo ? (
-                          <span className="text-[#843F3A]">#CICLO!</span>
-                        ) : v.erro || v.valor === null ? (
-                          <span className="text-[#843F3A]">#ERRO!</span>
-                        ) : (
-                          <span className="text-[#547C55]">
-                            {formatCalculatedNumber(
-                              v.valor,
-                              v.chaveNormalizada.startsWith('mod_')
-                            )}
-                          </span>
+
+                      {/* Área de Edição (Com suporte Lado a Lado no Desktop) */}
+                      <div
+                        className={`flex-1 grid gap-4 min-h-0 ${
+                          splitPreviewInEdit ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1'
+                        }`}
+                      >
+                        <textarea
+                          aria-label="Editor de texto da nota"
+                          value={activeNote.conteudo}
+                          onChange={(e) => handleUpdateActiveNoteContent(e.target.value)}
+                          placeholder="Digite sua nota particular usando Markdown do Discord, [variavel = valor], {formulas} e [rolar: Rótulo | 1d20 + {mod}]..."
+                          className="w-full h-full bg-[#100F0D] border border-[#373126] focus:border-[#C4A657] rounded-xl p-4 font-mono text-sm text-[#E8E1D2] placeholder-[#989080] leading-relaxed resize-none focus:outline-none"
+                        />
+
+                        {splitPreviewInEdit && (
+                          <div className="hidden lg:flex flex-col h-full bg-[#100F0D] border border-[#373126] rounded-xl overflow-hidden">
+                            <div className="px-4 py-2 bg-[#2C281F] border-b border-[#373126] text-[11px] font-bold uppercase tracking-wider text-[#989080]">
+                              Pré-visualização Interativa em Tempo Real
+                            </div>
+                            <div className="flex-1 overflow-y-auto p-5 space-y-1">
+                              {parsedBlocks.map((block, idx) => renderBlock(block, idx))}
+                            </div>
+                          </div>
                         )}
                       </div>
                     </div>
-                  ))}
+                  ) : (
+                    <div className="flex-1 overflow-y-auto px-6 py-5 sm:px-8 sm:py-6 space-y-1.5">
+                      {parsedBlocks.length === 0 ? (
+                        <div className="text-center py-12 text-[#989080] text-sm">
+                          Nota vazia. Clique em <strong className="text-[#E3CB80]">Editar Texto</strong> no topo para escrever.
+                        </div>
+                      ) : (
+                        parsedBlocks.map((block, idx) => renderBlock(block, idx))
+                      )}
+                    </div>
+                  )}
                 </div>
+
+                {/* PAINEL LATERAL DE VARIÁVEIS DENTRO DO MODAL */}
+                {showVariablesPanel && (
+                  <div className="w-full lg:w-80 border-t lg:border-t-0 lg:border-l border-[#373126] bg-[#100F0D] flex flex-col max-h-64 lg:max-h-none overflow-y-auto p-4 space-y-3 shrink-0">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold uppercase tracking-wider text-[#E3CB80]">
+                        Suas Variáveis ({variablesList.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowVariablesPanel(false)}
+                        className="text-[#989080] hover:text-[#E8E1D2] cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <p className="text-xs text-[#989080] leading-relaxed">
+                      Variáveis definidas nas suas notas ou na ficha ({'{lvl}'}, {'{prof}'}, {'{ca}'}, {'{pv}'}) funcionam em todas as pastas.
+                    </p>
+
+                    <div className="space-y-2">
+                      {variablesList.map((v: EvaluatedVariable) => (
+                        <div
+                          key={v.chaveNormalizada}
+                          className={`p-2.5 rounded-xl border text-xs font-mono flex items-center justify-between gap-2 ${
+                            v.erro || v.ciclo
+                              ? 'bg-[#843F3A]/20 border-[#843F3A]/60 text-[#E8E1D2]'
+                              : 'bg-[#2C281F] border-[#373126] text-[#E8E1D2]'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="font-bold text-[#E3CB80] truncate">{`{${v.chaveNormalizada}}`}</div>
+                            <div className="text-[10px] text-[#989080] truncate" title={v.expressaoBruta}>
+                              = {v.expressaoBruta} ({v.notaTitulo})
+                            </div>
+                            {v.erro && <div className="text-[10px] text-[#843F3A]">{v.erro}</div>}
+                          </div>
+                          <div className="shrink-0 font-bold text-sm">
+                            {v.ciclo ? (
+                              <span className="text-[#843F3A]">#CICLO!</span>
+                            ) : v.erro || v.valor === null ? (
+                              <span className="text-[#843F3A]">#ERRO!</span>
+                            ) : (
+                              <span className="text-[#547C55]">
+                                {formatCalculatedNumber(
+                                  v.valor,
+                                  v.chaveNormalizada.startsWith('mod_')
+                                )}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
+            </div>
+          )}
+
+          {/* MODAL RESISTÊNCIAS & IMUNIDADES (+) */}
+          <NoteResistancesModal
+            isOpen={isResistancesModalOpen}
+            initialDefenses={activeNoteSheet.resistenciasDano}
+            onClose={() => setIsResistancesModalOpen(false)}
+            onConfirm={(nextDefenses) => {
+              handleUpdateActiveNoteSheet((prev) => ({
+                ...prev,
+                resistenciasDano: nextDefenses,
+              }));
+              setIsResistancesModalOpen(false);
+            }}
+          />
+
+          {/* MODAL APLICAR DANO DIRETO NA NOTA */}
+          <NoteDamageModal
+            isOpen={isDamageModalOpen}
+            noteTitle={activeNote.titulo}
+            sheetData={activeNoteSheet}
+            onClose={() => setIsDamageModalOpen(false)}
+            onDamageApplied={({ updatedSheet, breakdown, report }) => {
+              handleUpdateActiveNoteSheet(() => updatedSheet);
+              setLastActionFeedback({
+                tipo: 'calculo',
+                rotulo: `Dano Aplicado (${activeNote.titulo})`,
+                expressaoOriginal: breakdown.items
+                  .map(
+                    (it) =>
+                      `${it.label} ${it.rawTotal}${
+                        it.defenseApplied === 'imunidade'
+                          ? ' [Imune·0]'
+                          : it.defenseApplied === 'resistencia'
+                          ? ' [Resist·½]'
+                          : ''
+                      }`
+                  )
+                  .join(' + '),
+                expressaoResolvida: `-${breakdown.totalFinal} PV (PV ${updatedSheet.pvAtual}/${updatedSheet.pvMaximo})`,
+                timestamp: Date.now(),
+              });
+              onApplyNoteDamageLog?.({
+                noteId: activeNote.id,
+                noteTitle: activeNote.titulo,
+                tokenId: activeNote.linkedTokenId,
+                breakdown,
+                report,
+                sheetData: updatedSheet,
+              });
+            }}
+          />
         </div>
       </div>
     );
@@ -1478,6 +2090,46 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
   // =========================================================================
   return (
     <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-[#211E18]">
+      {/* Sub-abas do Bloco de Notas: Minhas Notas | Bestiário 5e.tools */}
+      <div className="px-2.5 pt-2.5 pb-2 bg-[#181510] border-b border-[#373126] grid grid-cols-2 gap-1.5 shrink-0">
+        <button
+          type="button"
+          data-testid="notes-subtab-minhas"
+          onClick={() => setNotesSidebarView('minhas')}
+          className={`py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 border transition-colors cursor-pointer ${
+            notesSidebarView === 'minhas'
+              ? 'bg-[#C4A657] border-[#E3CB80] text-[#100F0D]'
+              : 'bg-[#211E18] border-[#373126] text-[#989080] hover:text-[#E8E1D2]'
+          }`}
+        >
+          <FileText className="w-3.5 h-3.5" />
+          <span>Minhas Notas ({privateNotes.length})</span>
+        </button>
+        <button
+          type="button"
+          data-testid="notes-subtab-bestiario"
+          onClick={() => setNotesSidebarView('bestiario')}
+          className={`py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 border transition-colors cursor-pointer ${
+            notesSidebarView === 'bestiario'
+              ? 'bg-[#C4A657] border-[#E3CB80] text-[#100F0D]'
+              : 'bg-[#211E18] border-[#373126] text-[#E3CB80] hover:bg-[#2C281F]'
+          }`}
+        >
+          <BookOpen className="w-3.5 h-3.5" />
+          <span>Bestiário 5e / 5.5e</span>
+        </button>
+      </div>
+
+      {notesSidebarView === 'bestiario' ? (
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <BestiaryImporterTab
+            folders={privateFolders}
+            onConfirmImport={handleConfirmBestiaryImport}
+          />
+          {openedNoteModalId && renderFullScreenNoteModal()}
+        </div>
+      ) : (
+        <>
       {/* Cabeçalho limpo da aba Notas */}
       <div className="p-3 bg-[#2C281F] border-b border-[#373126] space-y-2.5">
         <div className="flex items-center justify-between gap-2">
@@ -1758,9 +2410,19 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <div className="w-10 h-10 rounded-xl bg-[#C4A657]/15 border border-[#C4A657]/40 flex items-center justify-center shrink-0 group-hover:bg-[#C4A657]/25 transition-colors">
-                      <FileText className="w-5 h-5 text-[#E3CB80]" />
-                    </div>
+                    {note.ficha?.tokenImagemUrl ? (
+                      <div className="w-10 h-10 rounded-full bg-[#100F0D] border border-[#C4A657]/70 overflow-hidden shrink-0">
+                        <img
+                          src={note.ficha.tokenImagemUrl}
+                          alt={`Token de ${note.titulo}`}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                    ) : (
+                      <div className="w-10 h-10 rounded-xl bg-[#C4A657]/15 border border-[#C4A657]/40 flex items-center justify-center shrink-0 group-hover:bg-[#C4A657]/25 transition-colors">
+                        <FileText className="w-5 h-5 text-[#E3CB80]" />
+                      </div>
+                    )}
 
                     <div className="min-w-0 flex-1">
                       {isRenaming ? (
@@ -1850,10 +2512,64 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
                   </div>
                 </div>
 
-                {/* Linha de resumo discreta e seletor de pasta */}
-                <div className="flex items-center justify-between gap-2 bg-[#100F0D] px-2.5 py-1.5 rounded-lg border border-[#373126] text-[11px] text-[#989080]">
-                  <span className="truncate">{getNoteSummaryLine(note.conteudo)}</span>
-                </div>
+                {/* Resumo estilo Ficha (PV, CA, Nível, Resistências) + botão Colocar no Grid + prévia da nota */}
+                {(() => {
+                  const noteSheet = getNoteSheetData(note);
+                  const defCount = Object.keys(sanitizeDamageDefenses(noteSheet.resistenciasDano)).length;
+                  const linkedTokenExists = Boolean(
+                    note.linkedTokenId && tokensOnMap.some((t) => t.id === note.linkedTokenId)
+                  );
+                  return (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                        <div className="flex items-center gap-1.5 flex-wrap text-[10px] font-mono">
+                          <span className="px-1.5 py-0.5 rounded bg-[#100F0D] border border-[#373126] text-[#E3CB80] font-bold">
+                            Nv.{noteSheet.nivel}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-[#100F0D] border border-[#373126] text-[#E8E1D2] flex items-center gap-1">
+                            <Heart className="w-2.5 h-2.5 text-[#843F3A]" />
+                            {noteSheet.pvAtual}/{noteSheet.pvMaximo}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-[#100F0D] border border-[#373126] text-[#E8E1D2] flex items-center gap-1">
+                            <Shield className="w-2.5 h-2.5 text-[#C4A657]" />
+                            CA {noteSheet.classeArmadura}
+                          </span>
+                          {defCount > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#C4A657]/15 border border-[#C4A657]/50 text-[#E3CB80] flex items-center gap-1">
+                              <ShieldAlert className="w-2.5 h-2.5" />
+                              {defCount} resist.
+                            </span>
+                          )}
+                          {linkedTokenExists && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#547C55]/20 border border-[#547C55]/60 text-[#E8E1D2] flex items-center gap-1">
+                              <Link2 className="w-2.5 h-2.5 text-[#547C55]" />
+                              No Grid
+                            </span>
+                          )}
+                        </div>
+
+                        {onCreateTokenFromNote && !linkedTokenExists && (
+                          <button
+                            type="button"
+                            data-testid="note-card-place-grid-btn"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handlePlaceNoteOnGrid(note);
+                            }}
+                            className="px-2 py-0.5 rounded-lg bg-[#C4A657]/20 hover:bg-[#C4A657] border border-[#C4A657]/60 text-[#E3CB80] hover:text-[#100F0D] text-[10.5px] font-bold flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                            title="Colocar este token no grid (PV e CA ocultos para os jogadores)"
+                          >
+                            <MapPin className="w-3 h-3" />
+                            <span>Colocar no Grid</span>
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between gap-2 bg-[#100F0D] px-2.5 py-1.5 rounded-lg border border-[#373126] text-[11px] text-[#989080]">
+                        <span className="truncate">{getNoteSummaryLine(note.conteudo)}</span>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             );
           })
@@ -1862,6 +2578,8 @@ export const QuestPortalNotesModule: React.FC<QuestPortalNotesModuleProps> = ({
 
       {/* Quando o usuário clica em qualquer nota da lista, abre a tela grande igual à Ficha */}
       {openedNoteModalId && renderFullScreenNoteModal()}
+        </>
+      )}
     </div>
   );
 };

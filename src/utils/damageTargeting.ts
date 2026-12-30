@@ -90,6 +90,22 @@ export function getSheetDefenseForDamageType(
 }
 
 /**
+ * Resolve as resistências e imunidades ativas de um alvo no mapa:
+ * prioriza a ficha vinculada (CharacterSheet), mas também lê defesas sincronizadas
+ * de uma Nota vinculada (MapToken.resistenciasDano).
+ */
+export function resolveTargetDefenses(
+  targetToken?: Pick<MapToken, 'resistenciasDano'> | null,
+  targetSheet?: Pick<CharacterSheet, 'resistenciasDano'> | null
+): Partial<Record<DamageTypeKey, DamageDefenseType>> {
+  const merged: Partial<Record<DamageTypeKey, DamageDefenseType>> = {
+    ...sanitizeDamageDefenses(targetToken?.resistenciasDano),
+    ...sanitizeDamageDefenses(targetSheet?.resistenciasDano),
+  };
+  return merged;
+}
+
+/**
  * Resolve o multiplicador efetivo de dano combinando escolha manual e defesas salvas na ficha (D&D 5e):
  * - Imunidade sempre reduz o dano a 0.
  * - Resistência reduz o dano pela metade (não acumula com outro ½; cancela 2× para 1×).
@@ -264,7 +280,7 @@ const normName = (s: string): string =>
 
 export interface BloodOverlayGateInput {
   alert: Pick<BloodDamageAlertEvent, 'targetTokenId' | 'targetFichaId' | 'targetName' | 'totalDamage'>;
-  targetToken?: Pick<MapToken, 'id' | 'fichaId' | 'nome'> | null;
+  targetToken?: Pick<MapToken, 'id' | 'fichaId' | 'nome' | 'notaId' | 'notaOwnerSessionId'> | null;
   targetSheet?: Pick<CharacterSheet, 'id' | 'nomePersonagem' | 'ocupadoPorSessionId' | 'ehMestreOculto'> | null;
   viewerSessionId: string;
   viewerRole: 'mestre' | 'jogador';
@@ -276,7 +292,7 @@ export interface BloodOverlayGateInput {
 
 /**
  * Garante que o sangue pingando apareça SOMENTE na tela do jogador dono do token atingido
- * (ou na tela do Mestre quando testando sozinho um personagem não oculto, sem vazar para NPCs nem quando outro jogador controla o token).
+ * (seja ficha tradicional ou Nota vinculada), ou na tela do Mestre quando testando sozinho.
  */
 export function shouldShowBloodOverlayForViewer({
   alert,
@@ -292,10 +308,26 @@ export function shouldShowBloodOverlayForViewer({
   if (!alert || alert.totalDamage <= 0) return false;
   const fichaId = alert.targetFichaId || targetToken?.fichaId || targetSheet?.id;
 
-  const isClaimedByViewer = Boolean(
-    targetSheet?.ocupadoPorSessionId &&
+  const isOwnedNoteToken = Boolean(
+    targetToken?.notaId &&
+      targetToken.notaOwnerSessionId &&
       viewerSessionId &&
-      targetSheet.ocupadoPorSessionId === viewerSessionId
+      targetToken.notaOwnerSessionId === viewerSessionId
+  );
+
+  const isNoteOwnedByAnotherOnlinePlayer = Boolean(
+    targetToken?.notaId &&
+      targetToken.notaOwnerSessionId &&
+      viewerSessionId &&
+      onlinePlayerCount > 1 &&
+      targetToken.notaOwnerSessionId !== viewerSessionId
+  );
+
+  const isClaimedByViewer = Boolean(
+    (targetSheet?.ocupadoPorSessionId &&
+      viewerSessionId &&
+      targetSheet.ocupadoPorSessionId === viewerSessionId) ||
+      isOwnedNoteToken
   );
 
   const isClaimedByAnotherOnlinePlayer = Boolean(
@@ -303,7 +335,8 @@ export function shouldShowBloodOverlayForViewer({
       (onlinePlayerCount > 1 &&
         targetSheet?.ocupadoPorSessionId &&
         viewerSessionId &&
-        targetSheet.ocupadoPorSessionId !== viewerSessionId)
+        targetSheet.ocupadoPorSessionId !== viewerSessionId) ||
+      isNoteOwnedByAnotherOnlinePlayer
   );
 
   const targetDisplayName = alert.targetName || targetToken?.nome || targetSheet?.nomePersonagem || '';
@@ -315,7 +348,7 @@ export function shouldShowBloodOverlayForViewer({
         normName(activePlayingSheetName) === normName(targetDisplayName))
   );
 
-  // Jogador: vê sangue se a ficha estiver ocupada por sua sessão OU se estiver controlando exatamente essa ficha/token.
+  // Jogador: vê sangue se a ficha/nota estiver ocupada por sua sessão OU se estiver controlando exatamente essa ficha/token.
   if (viewerRole === 'jogador') {
     return isClaimedByViewer || matchesActiveSheet;
   }
@@ -325,16 +358,17 @@ export function shouldShowBloodOverlayForViewer({
     return false;
   }
 
-  // Mestre testando sozinho (sem outros jogadores na sala): permite ver o efeito ao atingir fichas de personagem (não ocultas),
-  // mas nunca em NPCs/monstros sem ficha ou ocultos do mestre.
+  // Mestre testando sozinho (sem outros jogadores na sala): permite ver o efeito ao atingir fichas de personagem (não ocultas)
+  // ou tokens vinculados ao seu Bloco de Notas.
   if (onlinePlayerCount <= 1) {
-    if (matchesActiveSheet) return true;
+    if (matchesActiveSheet || isOwnedNoteToken) return true;
+    if (targetToken?.notaId) return true;
     if (targetSheet && !targetSheet.ehMestreOculto) return true;
     return false;
   }
 
-  // Com vários jogadores online: Mestre só vê se estiver controlando diretamente essa ficha desocupada.
-  return matchesActiveSheet;
+  // Com vários jogadores online: Mestre só vê se estiver controlando diretamente essa ficha/nota desocupada.
+  return matchesActiveSheet || isOwnedNoteToken;
 }
 
 export function upsertActiveTargetLine(

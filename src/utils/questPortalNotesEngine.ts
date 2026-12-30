@@ -8,6 +8,49 @@
  * - Detecção automática de rolagens inline (`1d20-100`, `1d20+ 100`, `2d6 + {mod_for}`) e botões `[rolar: Rótulo | Expressão]`
  */
 
+import type {
+  CurrencyCoins,
+  DamageDefenseType,
+  DamageTypeKey,
+  SheetFeatureEntry,
+  SpellEntry,
+} from '../types/vtt.ts';
+import {
+  computeMultiDamageBreakdown,
+  sanitizeDamageDefenses,
+  type DamageTypeInputEntry,
+  type MultiDamageBreakdownResult,
+} from './damageTargeting.ts';
+import { applyEffect, type EffectApplicationReport } from './dano.ts';
+
+export interface NoteSheetData {
+  classe: string;
+  subclasse: string;
+  raca: string;
+  nivel: number;
+  bonusProficiencia: number;
+  classeArmadura: number;
+  iniciativaBonus: number;
+  deslocamento: string;
+  pvAtual: number;
+  pvMaximo: number;
+  pvTemporario: number;
+  sucessosMorte: number;
+  fracassosMorte: number;
+  resistenciasDano: Partial<Record<DamageTypeKey, DamageDefenseType>>;
+  condicoes: string[];
+  habilidadesClasse: SheetFeatureEntry[];
+  habilidadesSubclasse: SheetFeatureEntry[];
+  talentos: SheetFeatureEntry[];
+  magias: SpellEntry[];
+  moedas: CurrencyCoins;
+  tracoEspecie: string;
+  idiomas: string;
+  tokenImagemUrl?: string;
+  tokenTamanhoQuadrados?: number;
+  origemBestiario?: string;
+}
+
 export interface QuestPortalFolder {
   id: string;
   nome: string;
@@ -22,6 +65,8 @@ export interface QuestPortalNote {
   atualizadoEm: number;
   pastaId?: string | null;
   criadorId?: string;
+  ficha?: NoteSheetData;
+  linkedTokenId?: string | null;
 }
 
 export interface VariableDefinition {
@@ -417,15 +462,35 @@ export function extractVariablesFromNotes(
 }
 
 /**
+/**
  * Resolve recursivamente todas as variáveis definidas nas notas de um personagem,
  * detectando referências circulares e erros de sintaxe.
+ * Também aceita `fallbackVars` (ex.: lvl, prof, ca, pv da ficha da nota) que só entram
+ * quando a nota não definiu explicitamente `[var = ...]` no Markdown.
  */
 export function evaluateAllNoteVariables(
-  notes: QuestPortalNote[]
+  notes: QuestPortalNote[],
+  fallbackVars?: Record<string, number>
 ): Map<string, EvaluatedVariable> {
   const definitions = extractVariablesFromNotes(notes);
   const evaluated = new Map<string, EvaluatedVariable>();
   const visiting = new Set<string>();
+
+  if (fallbackVars) {
+    for (const [rawKey, rawVal] of Object.entries(fallbackVars)) {
+      const normKey = normalizeVarName(rawKey);
+      if (!definitions.has(normKey) && Number.isFinite(rawVal)) {
+        evaluated.set(normKey, {
+          nomeOriginal: rawKey,
+          chaveNormalizada: normKey,
+          expressaoBruta: String(rawVal),
+          valor: rawVal,
+          notaId: '__sheet__',
+          notaTitulo: 'Ficha da Nota',
+        });
+      }
+    }
+  }
 
   function resolveKey(key: string, stack: string[]): number {
     if (evaluated.has(key)) {
@@ -1101,6 +1166,187 @@ export function movePrivateNoteToFolder(
 }
 
 // ============================================================================
+// 5B. MECÂNICAS DE FICHA D&D 5E DENTRO DAS NOTAS (NÍVEL, RESISTÊNCIAS, DANO)
+// ============================================================================
+
+export function calculateNoteProficiencyBonus(level: number): number {
+  const safeLvl = Math.max(1, Math.min(20, Math.floor(Number.isFinite(level) ? level : 1)));
+  return Math.floor((safeLvl - 1) / 4) + 2;
+}
+
+export function createDefaultNoteSheetData(
+  overrides: Partial<NoteSheetData> = {}
+): NoteSheetData {
+  const nivel = Math.max(1, Math.min(20, Math.floor(overrides.nivel ?? 5)));
+  const bonusProficiencia = calculateNoteProficiencyBonus(nivel);
+  const pvMaximo = Math.max(1, Math.floor(overrides.pvMaximo ?? 38));
+  const pvAtual = Math.max(0, Math.min(pvMaximo, Math.floor(overrides.pvAtual ?? pvMaximo)));
+  return {
+    classe: overrides.classe ?? 'Ladino',
+    subclasse: overrides.subclasse ?? 'Assassino',
+    raca: overrides.raca ?? '',
+    nivel,
+    bonusProficiencia,
+    classeArmadura: Math.max(1, Math.floor(overrides.classeArmadura ?? 16)),
+    iniciativaBonus: Math.floor(overrides.iniciativaBonus ?? 4),
+    deslocamento: overrides.deslocamento ?? '9m (30ft)',
+    pvAtual,
+    pvMaximo,
+    pvTemporario: Math.max(0, Math.floor(overrides.pvTemporario ?? 0)),
+    sucessosMorte: Math.max(0, Math.min(3, Math.floor(overrides.sucessosMorte ?? 0))),
+    fracassosMorte: Math.max(0, Math.min(3, Math.floor(overrides.fracassosMorte ?? 0))),
+    resistenciasDano: sanitizeDamageDefenses(overrides.resistenciasDano),
+    condicoes: Array.isArray(overrides.condicoes) ? [...overrides.condicoes] : [],
+    habilidadesClasse: Array.isArray(overrides.habilidadesClasse)
+      ? [...overrides.habilidadesClasse]
+      : [],
+    habilidadesSubclasse: Array.isArray(overrides.habilidadesSubclasse)
+      ? [...overrides.habilidadesSubclasse]
+      : [],
+    talentos: Array.isArray(overrides.talentos) ? [...overrides.talentos] : [],
+    magias: Array.isArray(overrides.magias) ? [...overrides.magias] : [],
+    moedas: {
+      pc: Math.max(0, Math.floor(overrides.moedas?.pc ?? 0)),
+      pp: Math.max(0, Math.floor(overrides.moedas?.pp ?? 0)),
+      pe: Math.max(0, Math.floor(overrides.moedas?.pe ?? 0)),
+      po: Math.max(0, Math.floor(overrides.moedas?.po ?? 0)),
+      pl: Math.max(0, Math.floor(overrides.moedas?.pl ?? 0)),
+    },
+    tracoEspecie: overrides.tracoEspecie ?? '',
+    idiomas: overrides.idiomas ?? 'Comum',
+  };
+}
+
+export function getNoteSheetData(note: QuestPortalNote | null | undefined): NoteSheetData {
+  if (!note || !note.ficha) {
+    return createDefaultNoteSheetData({
+      classe: '',
+      subclasse: '',
+      nivel: 1,
+      classeArmadura: 10,
+      iniciativaBonus: 0,
+      pvAtual: 20,
+      pvMaximo: 20,
+    });
+  }
+  const f = note.ficha;
+  const nivel = Math.max(1, Math.min(20, Math.floor(Number.isFinite(f.nivel) ? f.nivel : 1)));
+  return {
+    classe: typeof f.classe === 'string' ? f.classe : '',
+    subclasse: typeof f.subclasse === 'string' ? f.subclasse : '',
+    raca: typeof f.raca === 'string' ? f.raca : '',
+    nivel,
+    bonusProficiencia:
+      Number.isFinite(f.bonusProficiencia) && f.bonusProficiencia >= 2
+        ? Math.floor(f.bonusProficiencia)
+        : calculateNoteProficiencyBonus(nivel),
+    classeArmadura: Number.isFinite(f.classeArmadura) ? Math.max(1, Math.floor(f.classeArmadura)) : 10,
+    iniciativaBonus: Number.isFinite(f.iniciativaBonus) ? Math.floor(f.iniciativaBonus) : 0,
+    deslocamento: typeof f.deslocamento === 'string' && f.deslocamento.trim() ? f.deslocamento : '9m (30ft)',
+    pvAtual: Number.isFinite(f.pvAtual) ? Math.max(0, Math.floor(f.pvAtual)) : 20,
+    pvMaximo: Number.isFinite(f.pvMaximo) ? Math.max(1, Math.floor(f.pvMaximo)) : 20,
+    pvTemporario: Number.isFinite(f.pvTemporario) ? Math.max(0, Math.floor(f.pvTemporario)) : 0,
+    sucessosMorte: Number.isFinite(f.sucessosMorte) ? Math.max(0, Math.min(3, Math.floor(f.sucessosMorte))) : 0,
+    fracassosMorte: Number.isFinite(f.fracassosMorte) ? Math.max(0, Math.min(3, Math.floor(f.fracassosMorte))) : 0,
+    resistenciasDano: sanitizeDamageDefenses(f.resistenciasDano),
+    condicoes: Array.isArray(f.condicoes) ? f.condicoes.filter((c) => typeof c === 'string') : [],
+    habilidadesClasse: Array.isArray(f.habilidadesClasse) ? f.habilidadesClasse : [],
+    habilidadesSubclasse: Array.isArray(f.habilidadesSubclasse) ? f.habilidadesSubclasse : [],
+    talentos: Array.isArray(f.talentos) ? f.talentos : [],
+    magias: Array.isArray(f.magias) ? f.magias : [],
+    moedas: {
+      pc: Math.max(0, Math.floor(f.moedas?.pc ?? 0)),
+      pp: Math.max(0, Math.floor(f.moedas?.pp ?? 0)),
+      pe: Math.max(0, Math.floor(f.moedas?.pe ?? 0)),
+      po: Math.max(0, Math.floor(f.moedas?.po ?? 0)),
+      pl: Math.max(0, Math.floor(f.moedas?.pl ?? 0)),
+    },
+    tracoEspecie: typeof f.tracoEspecie === 'string' ? f.tracoEspecie : '',
+    idiomas: typeof f.idiomas === 'string' ? f.idiomas : '',
+    tokenImagemUrl: typeof f.tokenImagemUrl === 'string' ? f.tokenImagemUrl : undefined,
+    tokenTamanhoQuadrados:
+      typeof f.tokenTamanhoQuadrados === 'number' && Number.isFinite(f.tokenTamanhoQuadrados)
+        ? Math.max(1, Math.min(4, Math.floor(f.tokenTamanhoQuadrados)))
+        : undefined,
+    origemBestiario: typeof f.origemBestiario === 'string' ? f.origemBestiario : undefined,
+  };
+}
+
+export function applyLevelChangeToNoteSheet(
+  sheetData: NoteSheetData,
+  nextLevel: number
+): NoteSheetData {
+  const safeLvl = Math.max(1, Math.min(20, Math.floor(Number.isFinite(nextLevel) ? nextLevel : 1)));
+  return {
+    ...sheetData,
+    nivel: safeLvl,
+    bonusProficiencia: calculateNoteProficiencyBonus(safeLvl),
+  };
+}
+
+export function applyDamageToNoteSheet(
+  sheetData: NoteSheetData,
+  noteTitle: string,
+  entries: DamageTypeInputEntry[]
+): {
+  updatedSheet: NoteSheetData;
+  breakdown: MultiDamageBreakdownResult;
+  report?: EffectApplicationReport;
+  error?: string;
+} {
+  const breakdown = computeMultiDamageBreakdown(entries, sheetData.resistenciasDano);
+  if (breakdown.error) {
+    return {
+      updatedSheet: sheetData,
+      breakdown,
+      error: breakdown.error,
+    };
+  }
+
+  const adapter = {
+    name: noteTitle || 'Nota',
+    pv: sheetData.pvAtual,
+    pvMax: sheetData.pvMaximo,
+    pvTemp: sheetData.pvTemporario,
+  };
+
+  const report = applyEffect(adapter, {
+    kind: 'dano',
+    nome: (noteTitle || 'nota').toLowerCase(),
+    alvo: noteTitle || 'Nota',
+    formula: breakdown.items.map((it) => it.formula).join(' + '),
+    terms: [],
+    hasR: breakdown.items.some((it) => it.multiplier === 'resist' || it.multiplier === 'immune'),
+    bruto: breakdown.totalRaw,
+    final: breakdown.totalFinal,
+  });
+
+  return {
+    updatedSheet: {
+      ...sheetData,
+      pvAtual: adapter.pv,
+      pvTemporario: adapter.pvTemp,
+    },
+    breakdown,
+    report,
+  };
+}
+
+export function buildNoteSheetFallbackVars(sheetData: NoteSheetData): Record<string, number> {
+  return {
+    lvl: sheetData.nivel,
+    nivel: sheetData.nivel,
+    prof: sheetData.bonusProficiencia,
+    proficiencia: sheetData.bonusProficiencia,
+    ca: sheetData.classeArmadura,
+    pv: sheetData.pvAtual,
+    pv_max: sheetData.pvMaximo,
+    pv_temp: sheetData.pvTemporario,
+    iniciativa: sheetData.iniciativaBonus,
+  };
+}
+
+// ============================================================================
 // 6. TEMPLATES DE PASTAS E NOTAS PADRÃO (ESTILO QUEST PORTAL)
 // ============================================================================
 
@@ -1123,6 +1369,9 @@ export function createDefaultQuestPortalNotes(
   criadorId = 'local-owner'
 ): QuestPortalNote[] {
   const now = Date.now();
+  const baseClassName = classe.split('(')[0]?.trim() || 'Ladino';
+  const subClassMatch = classe.match(/\(([^)]+)\)/);
+  const subClassName = subClassMatch ? subClassMatch[1].trim() : 'Assassino';
   return [
     {
       id: 'nota-ficha-principal',
@@ -1130,6 +1379,57 @@ export function createDefaultQuestPortalNotes(
       pastaId: 'pasta-personagem',
       criadorId,
       atualizadoEm: now,
+      ficha: createDefaultNoteSheetData({
+        classe: baseClassName,
+        subclasse: subClassName,
+        raca: 'Elfo da Floresta',
+        nivel,
+        classeArmadura: 16,
+        iniciativaBonus: 4,
+        deslocamento: '10,5m (35ft)',
+        pvAtual: 38,
+        pvMaximo: 38,
+        pvTemporario: 0,
+        habilidadesClasse: [
+          {
+            id: 'note-feat-ataque-furtivo',
+            nome: 'Ataque Furtivo (3d6)',
+            descricao:
+              'Uma vez por turno, você pode causar 3d6 de dano extra em uma criatura que atingir com uma arma de acuidade ou à distância se tiver vantagem ou um aliado a 1,5m do alvo.',
+          },
+        ],
+        habilidadesSubclasse: [
+          {
+            id: 'note-subfeat-assassinar',
+            nome: 'Assassinar',
+            descricao:
+              'Você tem vantagem em ataques contra criaturas que ainda não agiram no combate, e qualquer acerto contra uma criatura surpresa é um acerto crítico.',
+          },
+        ],
+        talentos: [
+          {
+            id: 'note-talento-alerta',
+            nome: 'Alerta',
+            descricao:
+              '+5 de bônus na iniciativa, não pode ser surpreendido enquanto consciente e criaturas ocultas não ganham vantagem ao atacá-lo.',
+          },
+        ],
+        magias: [
+          {
+            id: 'note-magia-passos-sem-pegadas',
+            nome: 'Passos Sem Pegadas',
+            nivel: 2,
+            escola: 'Abjuração',
+            formulaDano: '1d20+10',
+            preparada: true,
+            descricao:
+              'Um véu de sombras e silêncio irradia de você. Por até 1 hora (concentração), você e aliados a até 9m recebem +10 em testes de Furtividade.',
+          },
+        ],
+        moedas: { pc: 15, pp: 24, pe: 0, po: 42, pl: 0 },
+        tracoEspecie: 'Visão no Escuro (18m), Ancestral Feérico, Máscara da Natureza.',
+        idiomas: 'Comum, Élfico, Gíria de Ladrão',
+      }),
       conteudo: `# ${nomePersonagem}
 -# ${classe} • Nível [nivel = ${nivel}] • Bônus de Proficiência [prof = 3]
 

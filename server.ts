@@ -7,6 +7,7 @@ import { createServer as createViteServer } from 'vite';
 import { INITIAL_CAMPAIGN_STATE } from './src/data/initialCampaign.ts';
 import { syncCampaignCharacterNames } from './src/utils/dndRules.ts';
 import type { CampaignState } from './src/types/vtt.ts';
+import { registerBestiaryRoutes } from './server/bestiaryService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -55,6 +56,9 @@ async function startServer() {
     }
     res.status(400).json({ error: 'Invalid state payload' });
   });
+
+  // Bestiário 5e.tools (busca, detalhes e proxy seguro de tokens)
+  registerBestiaryRoutes(app);
 
   // WebSocket Server on the same HTTP server (port 3000)
   const wss = new WebSocketServer({ server, path: '/ws' });
@@ -285,6 +289,75 @@ async function startServer() {
               broadcastToRoom(
                 roomCode,
                 { type: 'damage:blood_alert', roomCode, payload: alert },
+                ws
+              );
+            }
+            break;
+          }
+          case 'heal:target_line': {
+            const line = msg.payload;
+            const info = clientSessions.get(ws);
+            const roomCode = String(
+              msg.roomCode || info?.roomCode || INITIAL_CAMPAIGN_STATE.codigoSala
+            ).toUpperCase();
+            if (line && line.id && line.targetTokenId) {
+              const roomState = roomStates.get(roomCode);
+              if (roomState) {
+                const prevLines = Array.isArray(roomState.linhasCuraAtivas)
+                  ? roomState.linhasCuraAtivas
+                  : [];
+                roomState.linhasCuraAtivas = [
+                  ...prevLines.filter(
+                    (l) => l.id !== line.id && l.ownerSessionId !== line.ownerSessionId
+                  ),
+                  line,
+                ];
+              }
+              broadcastToRoom(
+                roomCode,
+                { type: 'heal:target_line', roomCode, payload: line },
+                ws
+              );
+            }
+            break;
+          }
+          case 'heal:target_clear': {
+            const filter = msg.payload || {};
+            const info = clientSessions.get(ws);
+            const roomCode = String(
+              msg.roomCode || info?.roomCode || INITIAL_CAMPAIGN_STATE.codigoSala
+            ).toUpperCase();
+            const roomState = roomStates.get(roomCode);
+            if (roomState && Array.isArray(roomState.linhasCuraAtivas)) {
+              roomState.linhasCuraAtivas = roomState.linhasCuraAtivas.filter((l) => {
+                if (filter.lineId && l.id === filter.lineId) return false;
+                if (filter.ownerSessionId && l.ownerSessionId === filter.ownerSessionId) return false;
+                if (
+                  filter.tokenId &&
+                  (l.healerTokenId === filter.tokenId || l.targetTokenId === filter.tokenId)
+                ) {
+                  return false;
+                }
+                return true;
+              });
+            }
+            broadcastToRoom(
+              roomCode,
+              { type: 'heal:target_clear', roomCode, payload: filter },
+              ws
+            );
+            break;
+          }
+          case 'heal:screen_alert': {
+            const alert = msg.payload;
+            const info = clientSessions.get(ws);
+            const roomCode = String(
+              msg.roomCode || info?.roomCode || INITIAL_CAMPAIGN_STATE.codigoSala
+            ).toUpperCase();
+            if (alert && alert.targetTokenId && typeof alert.rawHeal === 'number') {
+              broadcastToRoom(
+                roomCode,
+                { type: 'heal:screen_alert', roomCode, payload: alert },
                 ws
               );
             }

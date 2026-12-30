@@ -38,7 +38,7 @@ export const BloodDamageOverlay: React.FC<BloodDamageOverlayProps> = ({ alert, o
       key={alert.id}
       data-testid="blood-damage-overlay"
       aria-hidden="true"
-      className="fixed inset-0 z-[80] pointer-events-none overflow-hidden select-none"
+      className="fixed inset-0 z-[150] pointer-events-none overflow-hidden select-none"
     >
       {/* Subtle crimson edge vignette impact flash */}
       <div

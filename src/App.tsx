@@ -66,6 +66,7 @@ import {
 } from './data/initialCampaign.ts';
 import type {
   ActiveDamageTargetLine,
+  ActiveHealTargetLine,
   AssetFolder,
   BloodDamageAlertEvent,
   CampaignState,
@@ -73,6 +74,7 @@ import type {
   CombatLogEntry,
   DockCategory,
   ExploredFogCircle,
+  HealScreenAlertEvent,
   MapDrawing,
   MapScene,
   MapToken,
@@ -104,10 +106,22 @@ import {
   pruneStaleTargetLines,
   removeActiveTargetLines,
   resolveInitialAttackerAndTarget,
+  resolveTargetDefenses,
+  sanitizeDamageDefenses,
   shouldShowBloodOverlayForViewer,
   upsertActiveTargetLine,
   type DamageTypeInputEntry,
 } from './utils/damageTargeting.ts';
+import {
+  applyTargetedHeal,
+  pruneStaleHealLines,
+  removeActiveHealLines,
+  resolveInitialHealerAndTarget,
+  shouldShowHealOverlayForViewer,
+  upsertActiveHealLine,
+} from './utils/healTargeting.ts';
+import { shouldShowTokenCombatStats } from './utils/fiveEToolsBestiary.ts';
+import { syncTokenHpIntoMemoryNotesCache } from './components/QuestPortalNotesModule.tsx';
 import {
   canUserOpenCharacterSheet,
   claimCharacterSheetForPlayer,
@@ -126,6 +140,8 @@ import { CharacterSheetDrawer } from './components/CharacterSheetDrawer.tsx';
 import { CampaignHubModal } from './components/CampaignHubModal.tsx';
 import { DamageTargetPanel } from './components/DamageTargetPanel.tsx';
 import { BloodDamageOverlay } from './components/BloodDamageOverlay.tsx';
+import { HealTargetPanel } from './components/HealTargetPanel.tsx';
+import { HealCrossesOverlay } from './components/HealCrossesOverlay.tsx';
 import {
   loadSavedOwlbearRooms,
   sanitizeSavedRoomsList,
@@ -346,6 +362,18 @@ export default function App() {
   const seenBloodAlertIdsRef = useRef<Set<string>>(new Set());
   const handleBloodOverlayDone = useCallback(() => {
     setActiveBloodAlert(null);
+  }, []);
+  const [healPanelState, setHealPanelState] = useState<{
+    healerTokenId: string | null;
+    targetTokenId: string | null;
+    lineId: string;
+  } | null>(null);
+  const healPanelStateRef = useRef(healPanelState);
+  healPanelStateRef.current = healPanelState;
+  const [activeHealAlert, setActiveHealAlert] = useState<HealScreenAlertEvent | null>(null);
+  const seenHealAlertIdsRef = useRef<Set<string>>(new Set());
+  const handleHealOverlayDone = useCallback(() => {
+    setActiveHealAlert(null);
   }, []);
 
   // Bottom Owlbear Dock States
@@ -881,6 +909,17 @@ export default function App() {
             });
           }
         }
+        if (hydratedCampaign.ultimoAlertaCura) {
+          const incomingHeal = hydratedCampaign.ultimoAlertaCura;
+          if (wasInitialHydration && Date.now() - incomingHeal.ts > 8000) {
+            seenHealAlertIdsRef.current.add(incomingHeal.id);
+          } else {
+            maybeTriggerLocalHealOverlay(incomingHeal, {
+              ...hydratedCampaign,
+              fichas: nextFichas,
+            });
+          }
+        }
 
         // Fetch any externalized map/token images in parallel and hydrate seamlessly once downloaded
         if (missingIds.length > 0) {
@@ -1184,6 +1223,133 @@ export default function App() {
     [broadcastDamageTargetClear, broadcastDamageTargetLine]
   );
 
+  const broadcastHealTargetLine = useCallback((line: ActiveHealTargetLine) => {
+    const roomCode = activeRoomCodeRef.current;
+    if (bcRef.current) {
+      bcRef.current.postMessage({ type: 'heal:target_line', roomCode, payload: line });
+    }
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'heal:target_line', roomCode, payload: line }));
+    }
+  }, []);
+
+  const broadcastHealTargetClear = useCallback(
+    (filter: { lineId?: string; ownerSessionId?: string; tokenId?: string }) => {
+      const roomCode = activeRoomCodeRef.current;
+      if (bcRef.current) {
+        bcRef.current.postMessage({ type: 'heal:target_clear', roomCode, payload: filter });
+      }
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(
+          JSON.stringify({ type: 'heal:target_clear', roomCode, payload: filter })
+        );
+      }
+    },
+    []
+  );
+
+  const maybeTriggerLocalHealOverlay = useCallback(
+    (alert: HealScreenAlertEvent, overrideCampaign?: CampaignState) => {
+      if (!alert?.id || Math.max(alert.healedAmount || 0, alert.rawHeal || 0) <= 0) return;
+      if (Date.now() - alert.ts > 15000) return;
+      if (seenHealAlertIdsRef.current.has(alert.id)) return;
+      seenHealAlertIdsRef.current.add(alert.id);
+      if (seenHealAlertIdsRef.current.size > 60) {
+        const recent = Array.from(seenHealAlertIdsRef.current).slice(-30);
+        seenHealAlertIdsRef.current = new Set(recent);
+      }
+
+      const normalizeName = (value?: string | null) =>
+        (value || '')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/\s+/g, ' ')
+          .trim();
+
+      const snap = overrideCampaign || campaignRef.current;
+      const scene = snap.cenas.find((c) => c.id === alert.sceneId) || snap.cenas[0];
+      const targetToken = scene?.tokens.find((t) => t.id === alert.targetTokenId) || null;
+      const fichaId = alert.targetFichaId || targetToken?.fichaId;
+      const targetNameNorm = normalizeName(alert.targetName || targetToken?.nome);
+      const targetSheet =
+        (fichaId ? snap.fichas.find((f) => f.id === fichaId) || null : null) ||
+        (targetNameNorm
+          ? snap.fichas.find(
+              (f) => !f.ehMestreOculto && normalizeName(f.nomePersonagem) === targetNameNorm
+            ) || null
+          : null);
+
+      const activeSheet = snap.fichas.find((f) => f.id === activePlayingSheetIdRef.current) || null;
+      const otherOnlineClaimedSheetIds = onlinePlayersRef.current
+        .filter((p) => p.sessionId !== sessionIdRef.current && Boolean(p.fichaAtivaId))
+        .map((p) => p.fichaAtivaId as string);
+
+      if (
+        shouldShowHealOverlayForViewer({
+          alert,
+          targetToken,
+          targetSheet,
+          viewerSessionId: sessionIdRef.current,
+          viewerRole: userRoleRef.current,
+          activePlayingSheetId: activePlayingSheetIdRef.current,
+          activePlayingSheetName: activeSheet?.nomePersonagem || null,
+          onlinePlayerCount: onlinePlayerCountRef.current,
+          otherOnlineClaimedSheetIds,
+        })
+      ) {
+        setActiveHealAlert(alert);
+      }
+    },
+    []
+  );
+
+  const handleCloseHealPanel = useCallback(() => {
+    const prev = healPanelStateRef.current;
+    if (prev?.lineId) {
+      const filter = { lineId: prev.lineId, ownerSessionId: sessionIdRef.current };
+      commitCampaignState((curr) => ({
+        ...curr,
+        linhasCuraAtivas: removeActiveHealLines(curr.linhasCuraAtivas, filter),
+      }));
+      broadcastHealTargetClear(filter);
+    }
+    setHealPanelState(null);
+  }, [broadcastHealTargetClear]);
+
+  const publishActiveHealPair = useCallback(
+    (lineId: string, healerTokenId: string | null, targetTokenId: string | null) => {
+      const snap = campaignRef.current;
+      const activeSc =
+        snap.cenas.find((c) => c.id === snap.cenaAtivaId) || snap.cenas[0];
+      if (!activeSc) return;
+      if (!targetTokenId) {
+        const filter = { lineId, ownerSessionId: sessionIdRef.current };
+        commitCampaignState((curr) => ({
+          ...curr,
+          linhasCuraAtivas: removeActiveHealLines(curr.linhasCuraAtivas, filter),
+        }));
+        broadcastHealTargetClear(filter);
+        return;
+      }
+      const line: ActiveHealTargetLine = {
+        id: lineId,
+        sceneId: activeSc.id,
+        healerTokenId,
+        targetTokenId,
+        ownerSessionId: sessionIdRef.current,
+        ownerName: userNameRef.current,
+        createdAt: Date.now(),
+      };
+      commitCampaignState((curr) => ({
+        ...curr,
+        linhasCuraAtivas: upsertActiveHealLine(curr.linhasCuraAtivas, line),
+      }));
+      broadcastHealTargetLine(line);
+    },
+    [broadcastHealTargetClear, broadcastHealTargetLine]
+  );
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -1197,6 +1363,12 @@ export default function App() {
       if (e.key === 'Escape' && damagePanelState) {
         e.preventDefault();
         handleCloseDamagePanel();
+        return;
+      }
+
+      if (e.key === 'Escape' && healPanelState) {
+        e.preventDefault();
+        handleCloseHealPanel();
         return;
       }
 
@@ -1235,10 +1407,45 @@ export default function App() {
         );
         if (!targetTokenId && !attackerTokenId) return;
         e.preventDefault();
+        if (healPanelStateRef.current) {
+          handleCloseHealPanel();
+        }
         const lineId =
           damagePanelState?.lineId || `tgt-${sessionIdRef.current}-${Date.now()}`;
         setDamagePanelState({ attackerTokenId, targetTokenId, lineId });
         publishActiveDamagePair(lineId, attackerTokenId, targetTokenId);
+        return;
+      }
+
+      if (
+        !isTyping &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !showRoomsScreen &&
+        !showCampaignHub &&
+        !roomEntryLoading &&
+        e.key.toLowerCase() === 'r'
+      ) {
+        const snap = campaignRef.current;
+        const activeSc =
+          snap.cenas.find((c) => c.id === snap.cenaAtivaId) || snap.cenas[0];
+        if (!activeSc) return;
+        const { healerTokenId, targetTokenId } = resolveInitialHealerAndTarget(
+          activeSc.tokens.filter((t) => !t.ehFonteDeLuz),
+          selectedTokenId,
+          hoveredTokenIdRef.current,
+          activePlayingSheetIdRef.current
+        );
+        if (!targetTokenId) return;
+        e.preventDefault();
+        if (damagePanelStateRef.current) {
+          handleCloseDamagePanel();
+        }
+        const lineId =
+          healPanelState?.lineId || `heal-${sessionIdRef.current}-${Date.now()}`;
+        setHealPanelState({ healerTokenId, targetTokenId, lineId });
+        publishActiveHealPair(lineId, healerTokenId, targetTokenId);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -1250,6 +1457,9 @@ export default function App() {
     damagePanelState,
     handleCloseDamagePanel,
     publishActiveDamagePair,
+    healPanelState,
+    handleCloseHealPanel,
+    publishActiveHealPair,
     selectedTokenId,
     showRoomsScreen,
     showCampaignHub,
@@ -1554,6 +1764,9 @@ export default function App() {
           if (hydratedCampaign.ultimoAlertaSangue) {
             maybeTriggerLocalBloodOverlay(hydratedCampaign.ultimoAlertaSangue, hydratedCampaign);
           }
+          if (hydratedCampaign.ultimoAlertaCura) {
+            maybeTriggerLocalHealOverlay(hydratedCampaign.ultimoAlertaCura, hydratedCampaign);
+          }
           window.setTimeout(() => {
             isRemoteUpdateRef.current = false;
             isFirestoreCampaignSnapshotRef.current = false;
@@ -1585,6 +1798,24 @@ export default function App() {
           }));
         } else if (ev.data?.type === 'damage:blood_alert' && ev.data.payload) {
           maybeTriggerLocalBloodOverlay(ev.data.payload as BloodDamageAlertEvent);
+        } else if (ev.data?.type === 'heal:target_line' && ev.data.payload) {
+          const incoming = ev.data.payload as ActiveHealTargetLine;
+          setCampaign((prev) => ({
+            ...prev,
+            linhasCuraAtivas: upsertActiveHealLine(prev.linhasCuraAtivas, incoming),
+          }));
+        } else if (ev.data?.type === 'heal:target_clear' && ev.data.payload) {
+          const filter = ev.data.payload as {
+            lineId?: string;
+            ownerSessionId?: string;
+            tokenId?: string;
+          };
+          setCampaign((prev) => ({
+            ...prev,
+            linhasCuraAtivas: removeActiveHealLines(prev.linhasCuraAtivas, filter),
+          }));
+        } else if (ev.data?.type === 'heal:screen_alert' && ev.data.payload) {
+          maybeTriggerLocalHealOverlay(ev.data.payload as HealScreenAlertEvent);
         }
       };
       bcRef.current = bc;
@@ -1660,6 +1891,9 @@ export default function App() {
                 if (msg.type === 'campaign:state' && hydratedCampaign.ultimoAlertaSangue) {
                   maybeTriggerLocalBloodOverlay(hydratedCampaign.ultimoAlertaSangue, hydratedCampaign);
                 }
+                if (msg.type === 'campaign:state' && hydratedCampaign.ultimoAlertaCura) {
+                  maybeTriggerLocalHealOverlay(hydratedCampaign.ultimoAlertaCura, hydratedCampaign);
+                }
                 window.setTimeout(() => {
                   isRemoteUpdateRef.current = false;
                   isFirestoreCampaignSnapshotRef.current = false;
@@ -1729,6 +1963,24 @@ export default function App() {
               }));
             } else if (msg.type === 'damage:blood_alert' && msg.payload) {
               maybeTriggerLocalBloodOverlay(msg.payload as BloodDamageAlertEvent);
+            } else if (msg.type === 'heal:target_line' && msg.payload) {
+              const incoming = msg.payload as ActiveHealTargetLine;
+              setCampaign((prev) => ({
+                ...prev,
+                linhasCuraAtivas: upsertActiveHealLine(prev.linhasCuraAtivas, incoming),
+              }));
+            } else if (msg.type === 'heal:target_clear' && msg.payload) {
+              const filter = msg.payload as {
+                lineId?: string;
+                ownerSessionId?: string;
+                tokenId?: string;
+              };
+              setCampaign((prev) => ({
+                ...prev,
+                linhasCuraAtivas: removeActiveHealLines(prev.linhasCuraAtivas, filter),
+              }));
+            } else if (msg.type === 'heal:screen_alert' && msg.payload) {
+              maybeTriggerLocalHealOverlay(msg.payload as HealScreenAlertEvent);
             }
           } catch {
             // ignore malformed messages
@@ -1748,6 +2000,7 @@ export default function App() {
     handleRemoteTokenDragCleared,
     preserveRecentLocalTokens,
     maybeTriggerLocalBloodOverlay,
+    maybeTriggerLocalHealOverlay,
   ]);
 
   // Cancel / cleanup live token drag on pointercancel or mid-drag abort
@@ -1982,13 +2235,21 @@ export default function App() {
         participantes: prev.iniciativa.participantes.filter((p) => p.tokenId !== tokenId),
       },
       linhasAlvoAtivas: removeActiveTargetLines(prev.linhasAlvoAtivas, { tokenId }),
+      linhasCuraAtivas: removeActiveHealLines(prev.linhasCuraAtivas, { tokenId }),
     }));
     broadcastDamageTargetClear({ tokenId });
+    broadcastHealTargetClear({ tokenId });
     if (
       damagePanelState &&
       (damagePanelState.attackerTokenId === tokenId || damagePanelState.targetTokenId === tokenId)
     ) {
       setDamagePanelState(null);
+    }
+    if (
+      healPanelState &&
+      (healPanelState.healerTokenId === tokenId || healPanelState.targetTokenId === tokenId)
+    ) {
+      setHealPanelState(null);
     }
     if (selectedTokenId === tokenId) setSelectedTokenId(null);
   };
@@ -2367,7 +2628,8 @@ export default function App() {
           ) || null
         : null);
 
-    const breakdown = computeMultiDamageBreakdown(entries, targetSheet?.resistenciasDano);
+    const effectiveDefenses = resolveTargetDefenses(targetToken, targetSheet);
+    const breakdown = computeMultiDamageBreakdown(entries, effectiveDefenses);
     if (breakdown.error) {
       return { ok: false, error: breakdown.error };
     }
@@ -2377,7 +2639,7 @@ export default function App() {
       name: targetSheet?.nomePersonagem || targetToken.nome,
       pv: targetSheet?.pvAtual ?? targetToken.pvAtual ?? 0,
       pvMax: targetSheet?.pvMaximo ?? targetToken.pvMaximo ?? 0,
-      pvTemp: targetSheet?.pvTemporario ?? 0,
+      pvTemp: targetSheet?.pvTemporario ?? targetToken.pvTemporario ?? 0,
     };
 
     const summaryParts = breakdown.items.map((it) => {
@@ -2440,7 +2702,7 @@ export default function App() {
           const matchesSheet = Boolean(targetSheet && tok.fichaId === targetSheet.id);
           const matchesTok = tok.id === targetToken.id;
           if (!matchesSheet && !matchesTok) return tok;
-          return { ...tok, pvAtual: adapter.pv };
+          return { ...tok, pvAtual: adapter.pv, pvTemporario: adapter.pvTemp };
         }),
       }));
 
@@ -2462,6 +2724,11 @@ export default function App() {
     });
 
     broadcastDamageTargetClear(lineFilter);
+
+    // Sincroniza imediatamente PV/Temp PV na memória do Bloco de Notas (mesmo se a aba Notas estiver fechada)
+    if (targetToken.notaId || !targetSheet) {
+      syncTokenHpIntoMemoryNotesCache(targetToken.id, targetToken.notaId, adapter.pv, adapter.pvTemp);
+    }
 
     const attackerTok = damagePanelState.attackerTokenId
       ? activeScene.tokens.find((t) => t.id === damagePanelState.attackerTokenId) || null
@@ -2569,6 +2836,184 @@ export default function App() {
     }
 
     setDamagePanelState(null);
+    return { ok: true };
+  };
+
+  /**
+   * Aplica cura selecionada no painel da tecla "R":
+   * - Rola/avalia o dado ou valor fixo de cura
+   * - Usa exatamente a regra antiga de cura (`applyEffect` com kind='cura' -> respeita PV máximo)
+   * - Sincroniza PV na ficha, token, iniciativa e Bloco de Notas vinculado
+   * - Remove imediatamente a aura e a linha de cruzes verdes para toda a mesa
+   * - Dispara o efeito de cruzes verdes animadas SOMENTE na tela do jogador dono do token curado
+   */
+  const handleApplyTargetedHeal = (rawFormula: string): { ok: boolean; error?: string } => {
+    if (!healPanelState?.targetTokenId) {
+      return { ok: false, error: 'Selecione o token que receberá a cura.' };
+    }
+    const targetToken = activeScene.tokens.find((t) => t.id === healPanelState.targetTokenId);
+    if (!targetToken) {
+      return { ok: false, error: 'Token alvo não encontrado nesta cena.' };
+    }
+
+    const normalizeName = (value?: string | null) =>
+      (value || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const targetTokenNameNorm = normalizeName(targetToken.nome);
+    const targetSheet =
+      (targetToken.fichaId
+        ? campaign.fichas.find((f) => f.id === targetToken.fichaId) || null
+        : null) ||
+      (targetTokenNameNorm
+        ? campaign.fichas.find(
+            (f) => !f.ehMestreOculto && normalizeName(f.nomePersonagem) === targetTokenNameNorm
+          ) || null
+        : null);
+
+    const adapter: SheetHpAdapter = {
+      id: targetSheet?.id,
+      name: targetSheet?.nomePersonagem || targetToken.nome,
+      pv: targetSheet?.pvAtual ?? targetToken.pvAtual ?? 0,
+      pvMax: targetSheet?.pvMaximo ?? targetToken.pvMaximo ?? 0,
+      pvTemp: targetSheet?.pvTemporario ?? targetToken.pvTemporario ?? 0,
+    };
+
+    const applied = applyTargetedHeal(adapter, rawFormula);
+    if (applied.error || !applied.evaluated || !applied.report) {
+      return { ok: false, error: applied.error || 'Fórmula de cura inválida.' };
+    }
+
+    const { evaluated, report, effectiveHealed } = applied;
+    const lineFilter = { lineId: healPanelState.lineId, ownerSessionId: sessionIdRef.current };
+    const now = Date.now();
+    const healAlert: HealScreenAlertEvent | null =
+      evaluated.rawTotal > 0
+        ? {
+            id: `heal-alert-${now}-${Math.random().toString(36).slice(2, 6)}`,
+            roomCode: activeRoomCodeRef.current,
+            sceneId: activeScene.id,
+            targetTokenId: targetToken.id,
+            targetFichaId: targetSheet?.id,
+            targetName: adapter.name,
+            healedAmount: effectiveHealed,
+            rawHeal: evaluated.rawTotal,
+            overflowAmount: report.perdido,
+            formulaSummary: evaluated.formula,
+            ts: now,
+          }
+        : null;
+
+    commitCampaignState((prev) => {
+      const nextFichas = targetSheet
+        ? prev.fichas.map((f) =>
+            f.id === targetSheet.id
+              ? {
+                  ...f,
+                  pvAtual: adapter.pv,
+                  pvTemporario: adapter.pvTemp,
+                  atualizadoEm: now,
+                }
+              : f
+          )
+        : prev.fichas;
+
+      const nextCenas = prev.cenas.map((scene) => ({
+        ...scene,
+        tokens: scene.tokens.map((tok) => {
+          const matchesSheet = Boolean(targetSheet && tok.fichaId === targetSheet.id);
+          const matchesTok = tok.id === targetToken.id;
+          if (!matchesSheet && !matchesTok) return tok;
+          return { ...tok, pvAtual: adapter.pv, pvTemporario: adapter.pvTemp };
+        }),
+      }));
+
+      const nextParticipantes = prev.iniciativa.participantes.map((p) => {
+        const matchesSheet = Boolean(targetSheet && p.fichaId === targetSheet.id);
+        const matchesTok = p.tokenId === targetToken.id;
+        if (!matchesSheet && !matchesTok) return p;
+        return { ...p, pvAtual: adapter.pv };
+      });
+
+      return {
+        ...prev,
+        fichas: nextFichas,
+        cenas: nextCenas,
+        iniciativa: { ...prev.iniciativa, participantes: nextParticipantes },
+        linhasCuraAtivas: removeActiveHealLines(prev.linhasCuraAtivas, lineFilter),
+        ...(healAlert ? { ultimoAlertaCura: healAlert } : {}),
+      };
+    });
+
+    broadcastHealTargetClear(lineFilter);
+
+    if (targetToken.notaId || !targetSheet) {
+      syncTokenHpIntoMemoryNotesCache(targetToken.id, targetToken.notaId, adapter.pv, adapter.pvTemp);
+    }
+
+    const healerTok = healPanelState.healerTokenId
+      ? activeScene.tokens.find((t) => t.id === healPanelState.healerTokenId) || null
+      : null;
+    const activeSheet = campaign.fichas.find((f) => f.id === activePlayingSheetId);
+    const displayName = healerTok?.nome || activeSheet?.nomePersonagem || userName;
+    const displayColor = '#547C55';
+    const overflowInfo = report.perdido > 0 ? ` · ${report.perdido} excedente` : '';
+
+    const rollsForLog: ParsedRollGroup[] = [
+      {
+        label: `Cura em ${adapter.name}`,
+        formula: evaluated.formula,
+        results: [
+          {
+            t: evaluated.rawTotal,
+            d: `${evaluated.detail} · PV ${report.antes.pv}→${report.depois.pv}${overflowInfo}`,
+          },
+        ],
+      },
+    ];
+
+    const logEntry: CombatLogEntry = {
+      id: `log-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: now,
+      ts: now,
+      autorNome: userName,
+      name: displayName,
+      autorCor: displayColor,
+      color: displayColor,
+      personagemId: activeSheet?.id,
+      personagemNome: displayName,
+      tipoAcao: 'cura',
+      titulo: `Cura em ${adapter.name}`,
+      formulaOriginal: rawFormula.trim(),
+      formulaResolvida: evaluated.formula,
+      dadosIndividuais: [],
+      modificadorTotal: 0,
+      resultadoFinal: evaluated.rawTotal,
+      criticoSucesso: false,
+      criticoFalha: false,
+      rolls: rollsForLog,
+      privadoMestre: false,
+    };
+    pushRoll(logEntry);
+
+    if (healAlert) {
+      maybeTriggerLocalHealOverlay(healAlert);
+      const roomCode = activeRoomCodeRef.current;
+      if (bcRef.current) {
+        bcRef.current.postMessage({ type: 'heal:screen_alert', roomCode, payload: healAlert });
+      }
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(
+          JSON.stringify({ type: 'heal:screen_alert', roomCode, payload: healAlert })
+        );
+      }
+    }
+
+    setHealPanelState(null);
     return { ok: true };
   };
 
@@ -2814,6 +3259,7 @@ export default function App() {
         activeTurnTokenId={activeTurnToken?.id || null}
         activeTurnFichaId={activeTurnParticipant?.fichaId || null}
         activeTargetLines={pruneStaleTargetLines(campaign.linhasAlvoAtivas, Date.now())}
+        activeHealLines={pruneStaleHealLines(campaign.linhasCuraAtivas, Date.now())}
         onHoverToken={(tokId) => {
           hoveredTokenIdRef.current = tokId;
         }}
@@ -3960,6 +4406,150 @@ export default function App() {
               faixasMusica: prev.faixasMusica.filter((t) => t.id !== trackId),
             }));
           }}
+          onSyncNoteToToken={(tokenId, patch) => {
+            commitCampaignState((prev) => ({
+              ...prev,
+              cenas: prev.cenas.map((scene) => ({
+                ...scene,
+                tokens: scene.tokens.map((tok) =>
+                  tok.id === tokenId ? { ...tok, ...patch } : tok
+                ),
+              })),
+            }));
+          }}
+          onCreateTokenFromNote={(note, sheetData) => {
+            const newTokId = `tok-note-${Date.now()}`;
+            const initials = (note.titulo || 'N').trim().slice(0, 2).toUpperCase();
+            const svgAvatar = `data:image/svg+xml;utf8,${encodeURIComponent(
+              `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><defs><radialGradient id="g" cx="50%" cy="40%" r="60%"><stop offset="0%" stop-color="#C4A657"/><stop offset="100%" stop-color="#2C281F"/></radialGradient></defs><circle cx="60" cy="60" r="56" fill="url(#g)" stroke="#E3CB80" stroke-width="5"/><text x="60" y="73" text-anchor="middle" font-family="Georgia,serif" font-size="42" font-weight="bold" fill="#100F0D">${initials}</text></svg>`
+            )}`;
+            const footprint = Math.max(1, Math.min(4, sheetData.tokenTamanhoQuadrados || 1));
+            const isBestiaryMonster = Boolean(sheetData.origemBestiario);
+            const resolvedImageUrl =
+              sheetData.tokenImagemUrl &&
+              (sheetData.tokenImagemUrl.startsWith('/api/bestiary/token?') ||
+                sheetData.tokenImagemUrl.startsWith('data:image/'))
+                ? sheetData.tokenImagemUrl
+                : svgAvatar;
+            const existingNoteTokens = activeScene.tokens.filter((t) => Boolean(t.notaId)).length;
+            const centerX = 10 + (existingNoteTokens % 4);
+            const centerY = 7 + Math.floor(existingNoteTokens / 4);
+            const newTok: MapToken = {
+              id: newTokId,
+              nome: note.titulo || 'Nota',
+              categoria: 'character',
+              notaId: note.id,
+              notaOwnerSessionId: sessionIdRef.current,
+              x: centerX,
+              y: centerY,
+              larguraQuadrados: footprint,
+              alturaQuadrados: footprint,
+              rotacao: 0,
+              cor: isBestiaryMonster ? '#843F3A' : '#C4A657',
+              imagemUrl: resolvedImageUrl,
+              pvAtual: sheetData.pvAtual,
+              pvMaximo: sheetData.pvMaximo,
+              pvTemporario: sheetData.pvTemporario,
+              ca: sheetData.classeArmadura,
+              resistenciasDano: sanitizeDamageDefenses(sheetData.resistenciasDano),
+              visaoQuadrados: 6,
+              luzQuadrados: 0,
+              luzCor: '#f59e0b',
+              ocultoParaJogadores: false,
+              ocultarStatusParaJogadores: true,
+              bloqueado: false,
+              condicoes: [...sheetData.condicoes],
+            };
+            commitCampaignState((prev) => ({
+              ...prev,
+              cenas: prev.cenas.map((c) =>
+                c.id === activeScene.id ? { ...c, tokens: [...c.tokens, newTok] } : c
+              ),
+            }));
+            setSelectedTokenId(newTokId);
+            return newTokId;
+          }}
+          onApplyNoteDamageLog={({ noteTitle, tokenId, breakdown, report }) => {
+            const now = Date.now();
+            const absInfo = report.absorvido > 0 ? ` · Temp absorveu ${report.absorvido}` : '';
+            const summaryParts = breakdown.items.map((it) => {
+              const multTag = formatDamageMultiplierTag(it.multiplier);
+              return `${it.label}${multTag ? ` (${multTag})` : ''}: ${it.finalTotal}`;
+            });
+            const breakdownSummary = summaryParts.join(' · ');
+
+            const rollsForLog: ParsedRollGroup[] = [
+              ...breakdown.items.map((it) => {
+                const multTag = formatDamageMultiplierTag(it.multiplier);
+                const defenseLabel =
+                  it.defenseApplied === 'imunidade'
+                    ? 'Imune · 0'
+                    : it.defenseApplied === 'resistencia'
+                      ? 'Resistência · ½'
+                      : multTag;
+                return {
+                  label: `${it.label}${defenseLabel ? ` [${defenseLabel}]` : ''}`,
+                  formula: it.formula,
+                  results: [
+                    {
+                      t: it.finalTotal,
+                      d:
+                        it.detail !== String(it.finalTotal) || Boolean(defenseLabel)
+                          ? `${it.detail}${defenseLabel ? ` → ${it.finalTotal}` : ''}`
+                          : String(it.finalTotal),
+                    },
+                  ],
+                };
+              }),
+              {
+                label: `Total em ${noteTitle}`,
+                formula: breakdown.items.map((i) => i.formula).join(' + '),
+                results: [
+                  {
+                    t: breakdown.totalFinal,
+                    d: `PV ${report.antes.pv}→${report.depois.pv} (Temp ${report.antes.temp}→${report.depois.temp})${absInfo}`,
+                  },
+                ],
+              },
+            ];
+
+            pushRoll({
+              id: `log-note-dmg-${now}-${Math.random().toString(36).slice(2, 6)}`,
+              timestamp: now,
+              ts: now,
+              autorNome: userName,
+              name: noteTitle,
+              autorCor: '#C4A657',
+              color: '#C4A657',
+              personagemNome: noteTitle,
+              tipoAcao: 'dano',
+              titulo: `Dano na Nota: ${noteTitle}`,
+              formulaOriginal: breakdownSummary,
+              formulaResolvida: breakdown.items.map((i) => i.formula).join(' + '),
+              dadosIndividuais: [],
+              modificadorTotal: 0,
+              resultadoFinal: breakdown.totalFinal,
+              criticoSucesso: false,
+              criticoFalha: false,
+              rolls: rollsForLog,
+              privadoMestre: false,
+            });
+
+            if (breakdown.totalFinal > 0) {
+              const bloodAlert: BloodDamageAlertEvent = {
+                id: `blood-note-${now}-${Math.random().toString(36).slice(2, 6)}`,
+                roomCode: activeRoomCodeRef.current,
+                sceneId: activeScene.id,
+                targetTokenId: tokenId || `note-self-${now}`,
+                targetName: noteTitle,
+                totalDamage: breakdown.totalFinal,
+                breakdownSummary,
+                ts: now,
+              };
+              seenBloodAlertIdsRef.current.add(bloodAlert.id);
+              setActiveBloodAlert(bloodAlert);
+            }
+          }}
           onCloseSidebar={() => setSidebarOpen(false)}
         />
       )}
@@ -4206,7 +4796,7 @@ export default function App() {
             tokens={activeScene.tokens}
             attackerTokenId={damagePanelState.attackerTokenId}
             targetTokenId={damagePanelState.targetTokenId}
-            targetDefenses={panelTargetSheet?.resistenciasDano}
+            targetDefenses={resolveTargetDefenses(panelTargetToken, panelTargetSheet)}
             sidebarOpen={sidebarOpen}
             onChangeAttacker={(tokId) => {
               setDamagePanelState((prev) => {
@@ -4228,10 +4818,76 @@ export default function App() {
         );
       })()}
 
+      {/* Targeted Healing Floating Panel (opened by pressing "R" on a token) */}
+      {healPanelState && !showRoomsScreen && !showCampaignHub && !roomEntryLoading && (() => {
+        const panelTargetToken = healPanelState.targetTokenId
+          ? activeScene.tokens.find((t) => t.id === healPanelState.targetTokenId) || null
+          : null;
+        const norm = (v?: string | null) =>
+          (v || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase()
+            .replace(/\s+/g, ' ')
+            .trim();
+        const panelTargetSheet = panelTargetToken
+          ? (panelTargetToken.fichaId
+              ? campaign.fichas.find((f) => f.id === panelTargetToken.fichaId) || null
+              : null) ||
+            (norm(panelTargetToken.nome)
+              ? campaign.fichas.find(
+                  (f) => !f.ehMestreOculto && norm(f.nomePersonagem) === norm(panelTargetToken.nome)
+                ) || null
+              : null)
+          : null;
+        const canSeeHp = panelTargetToken
+          ? shouldShowTokenCombatStats(panelTargetToken, userRole)
+          : false;
+        const hpPreview =
+          canSeeHp && (panelTargetSheet || panelTargetToken)
+            ? {
+                pvAtual: panelTargetSheet?.pvAtual ?? panelTargetToken?.pvAtual ?? 0,
+                pvMaximo: panelTargetSheet?.pvMaximo ?? panelTargetToken?.pvMaximo ?? 0,
+                pvTemporario: panelTargetSheet?.pvTemporario ?? panelTargetToken?.pvTemporario ?? 0,
+              }
+            : null;
+        return (
+          <HealTargetPanel
+            tokens={activeScene.tokens}
+            healerTokenId={healPanelState.healerTokenId}
+            targetTokenId={healPanelState.targetTokenId}
+            targetHpPreview={hpPreview}
+            sidebarOpen={sidebarOpen}
+            onChangeHealer={(tokId) => {
+              setHealPanelState((prev) => {
+                if (!prev) return prev;
+                publishActiveHealPair(prev.lineId, tokId, prev.targetTokenId);
+                return { ...prev, healerTokenId: tokId };
+              });
+            }}
+            onChangeTarget={(tokId) => {
+              setHealPanelState((prev) => {
+                if (!prev) return prev;
+                publishActiveHealPair(prev.lineId, prev.healerTokenId, tokId);
+                return { ...prev, targetTokenId: tokId };
+              });
+            }}
+            onApply={handleApplyTargetedHeal}
+            onClose={handleCloseHealPanel}
+          />
+        );
+      })()}
+
       {/* Dripping Blood Overlay — rendered strictly only on the damaged token owner's screen */}
       <BloodDamageOverlay
         alert={activeBloodAlert}
         onDone={handleBloodOverlayDone}
+      />
+
+      {/* Animated Green Crosses Overlay — rendered strictly only on the healed token owner's screen */}
+      <HealCrossesOverlay
+        alert={activeHealAlert}
+        onDone={handleHealOverlayDone}
       />
     </div>
   );

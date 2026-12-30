@@ -101,7 +101,7 @@
 }
 
 /* Reduced motion mode (explicit setting or OS preference) */
-:root[data-reduced-motion="true"] *:not(.blood-splatter-drip):not(.blood-streak-drip):not(.blood-vignette-flash),
+:root[data-reduced-motion="true"] *:not(.blood-splatter-drip):not(.blood-streak-drip):not(.blood-vignette-flash):not(.heal-cross-pop-float):not(.heal-vignette-flash),
 :root[data-reduced-motion="true"] *::before,
 :root[data-reduced-motion="true"] *::after {
   animation-duration: 0.01ms !important;
@@ -112,9 +112,11 @@
 
 :root[data-reduced-motion="true"] .blood-splatter-drip,
 :root[data-reduced-motion="true"] .blood-streak-drip,
-:root[data-reduced-motion="true"] .blood-vignette-flash {
+:root[data-reduced-motion="true"] .blood-vignette-flash,
+:root[data-reduced-motion="true"] .heal-cross-pop-float,
+:root[data-reduced-motion="true"] .heal-vignette-flash {
   animation: none !important;
-  opacity: 0.82 !important;
+  opacity: 0.85 !important;
 }
 
 /* Custom medieval scrollbar inside external shell */
@@ -346,6 +348,52 @@
   will-change: opacity;
 }
 
+/* Full-screen healing green crosses overlay (only shown to the healed token's player) */
+@keyframes healCrossPopFloat {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 26px, 0) scale(0.35) rotate(var(--heal-rot, 0deg));
+  }
+  18% {
+    opacity: 0.96;
+    transform: translate3d(0, 0px, 0) scale(1.08) rotate(var(--heal-rot, 0deg));
+  }
+  52% {
+    opacity: 0.92;
+    transform: translate3d(0, -34px, 0) scale(1.0) rotate(var(--heal-rot, 0deg));
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -86px, 0) scale(0.68) rotate(var(--heal-rot, 0deg));
+  }
+}
+
+@keyframes healVignetteFlash {
+  0% {
+    opacity: 0;
+  }
+  14% {
+    opacity: 0.85;
+  }
+  65% {
+    opacity: 0.52;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.heal-cross-pop-float {
+  opacity: 0;
+  animation: healCrossPopFloat 2.45s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.heal-vignette-flash {
+  animation: healVignetteFlash 3.1s ease-out forwards;
+  will-change: opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .rollportal-candle-glow,
   .rollportal-progress-sheen,
@@ -355,7 +403,9 @@
   .target-line-ring-pulse,
   .blood-splatter-drip,
   .blood-streak-drip,
-  .blood-vignette-flash {
+  .blood-vignette-flash,
+  .heal-cross-pop-float,
+  .heal-vignette-flash {
     animation: none;
   }
   .target-line-mask-reveal {
@@ -367,7 +417,9 @@
   }
   .blood-splatter-drip,
   .blood-streak-drip,
-  .blood-vignette-flash {
-    opacity: 0.82;
+  .blood-vignette-flash,
+  .heal-cross-pop-float,
+  .heal-vignette-flash {
+    opacity: 0.85;
   }
 }

@@ -17,6 +17,7 @@ import {
   toggleConditionInList,
 } from '../utils/dndRules.ts';
 import { computeSidePopoverPosition } from '../utils/tacticalControlsEngine.ts';
+import { shouldShowTokenCombatStats } from '../utils/fiveEToolsBestiary.ts';
 
 interface TokenInfoPopoverProps {
   token: MapToken;
@@ -36,6 +37,7 @@ export const TokenInfoPopover: React.FC<TokenInfoPopoverProps> = ({
   onClose,
 }) => {
   const [showConditions, setShowConditions] = useState(false);
+  const showCombatStats = shouldShowTokenCombatStats(token, userRole);
 
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1440;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
@@ -339,10 +341,36 @@ export const TokenInfoPopover: React.FC<TokenInfoPopoverProps> = ({
                     ? 'bg-[#C4A657]/20 text-[#E3CB80] border-[#C4A657]/60'
                     : 'bg-[#2C281F] border-[#373126] text-[#E8E1D2] hover:border-[#C4A657]/50'
                 }`}
-                title="Ocultar/Revelar manualmente para os jogadores"
+                title="Ocultar/Revelar o token inteiro para os jogadores"
               >
                 <EyeOff className="w-3 h-3" />
                 {token.ocultoParaJogadores ? 'Invisível' : 'Visível'}
+              </button>
+            )}
+
+            {userRole === 'mestre' && token.pvAtual !== undefined && (
+              <button
+                type="button"
+                data-testid="token-toggle-hide-stats-btn"
+                onClick={() =>
+                  onUpdateToken({
+                    ...token,
+                    ocultarStatusParaJogadores: !token.ocultarStatusParaJogadores,
+                  })
+                }
+                className={`px-2 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1 cursor-pointer border transition-colors ${
+                  token.ocultarStatusParaJogadores
+                    ? 'bg-[#C4A657]/20 text-[#E3CB80] border-[#C4A657]/60'
+                    : 'bg-[#2C281F] border-[#373126] text-[#E8E1D2] hover:border-[#C4A657]/50'
+                }`}
+                title="Ocultar/Mostrar barra de PV e CA deste token para os jogadores"
+              >
+                {token.ocultarStatusParaJogadores ? (
+                  <EyeOff className="w-3 h-3" />
+                ) : (
+                  <Eye className="w-3 h-3" />
+                )}
+                {token.ocultarStatusParaJogadores ? 'PV/CA Ocultos' : 'PV/CA Visíveis'}
               </button>
             )}
           </div>
@@ -376,9 +404,12 @@ export const TokenInfoPopover: React.FC<TokenInfoPopoverProps> = ({
             </div>
           )}
 
-          {/* Quick HP Adjustment */}
-          {token.pvAtual !== undefined && (
-            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[#100F0D] border border-[#373126]">
+          {/* Quick HP Adjustment (oculto para jogadores quando ocultarStatusParaJogadores estiver ativo) */}
+          {token.pvAtual !== undefined && showCombatStats && (
+            <div
+              data-testid="token-popover-hp-section"
+              className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[#100F0D] border border-[#373126]"
+            >
               <div className="flex items-center gap-1.5">
                 <Heart className="w-3.5 h-3.5 text-[#547C55]" />
                 <span className="text-[11px] text-[#989080]">Pontos de Vida</span>
